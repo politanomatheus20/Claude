@@ -19,6 +19,7 @@ Sistema interno que substitui a planilha de controle de clientes fechados da ope
 | **Invoices e anexos** | Invoices para conferir o custo previsto (coluna R) e anexos de propostas, com download autenticado. |
 | **Metas** | Define/edita a meta de cada mês e mostra o histórico atingido x meta. |
 | **Calculadora** | Simulador de proposta de licenças de IA (Claude Team Standard/Premium, ChatGPT Business), abas **Mensal** e **Anual** (= mensal × 12) — réplica de `Calculadora_De_Licencas.xlsx`. Preencher só os campos **laranja** (quantidade e valor unitário); custo dólar, valor do dólar, valor unit., IOF e custo licença vêm com o padrão da planilha e podem ser editados (↺ volta à fórmula). Valor total cliente, valor líquido e resultado são automáticos; a margem é só sobre as licenças (o suporte não entra). Indicadores: valor total cliente, suporte pela quantidade de licenças e a soma dos dois. Tabelas de apoio com botão *Usar*. Ferramenta de simulação — não grava nada no banco. |
+| **Omnis** | Página própria no menu (abaixo de Calculadora): proposta **"Omnis: a IA que trabalha na operação"** (réplica da *Proposta Omnis para Unimed*). Só se digita a **quantidade de usuários** (até 3 opções; padrão 300 e 600): o **preço por usuário sai da tabela de faixas** (até 15: R$ 350 · 16–30: R$ 250 · 31–50: R$ 200 · 51–100: R$ 150 · 101–300: R$ 115 · 301–600: R$ 99 · acima de 600: R$ 89) e a mensalidade, os 12 meses e a franquia de 300 créditos por usuário vão direto para a proposta. O **nome do cliente** substitui "Unimed" em toda a proposta (com artigo a/o e o termo genérico — "cooperativa", "banco"…). **Pesquisa com IA:** cada usuário cadastra a **sua chave da API do Claude** (testada e guardada criptografada); na tela de casos de uso há **um único campo** ("O que a IA deve procurar sobre a empresa?", opcional) e o botão de pesquisa: o Claude pesquisa a empresa na web priorizando o que foi digitado e **preenche sozinho** artigo/termo do cliente, os **4 casos de uso** (com volumes e créditos), o exemplo do AI Engineer, a proteção de dados e os rodapés. O resultado aparece em cartões de leitura; a edição campo a campo fica recolhida em "Ajustar manualmente". Consumo da franquia ("os quatro casos gastam X%"), créditos adicionais e condições são recalculados. Gera o **PDF de 9 páginas 16:9** no navegador. O rascunho fica salvo no navegador. Layout em [`omnis-pdf.tsx`](src/app/(app)/omnis/omnis-pdf.tsx); textos em [`omnis.ts`](src/lib/omnis.ts); contas em [`calc.ts`](src/lib/calc.ts); pesquisa em [`omnis-research.ts`](src/lib/omnis-research.ts); imagens e fontes (Inter e Space Grotesk) em `public/proposta/omnis/`. |
 | **Proposta automatizada** | Abaixo da calculadora: informe cliente, contato, nº (automático: CLIENTE + data), revisão, data, serviços opcionais (Implantação e Treinamento, com valor) e quem assina. Licenças, valores e suporte vêm da calculadora (aba Mensal ou Anual). Gera o **PDF no padrão do "Modelo Mestre"** (capa, seções I–X, investimento consolidado, parâmetros contratuais) para baixar ou pré-visualizar. O PDF é montado no navegador (`@react-pdf/renderer`), então funciona igual em produção. Textos fixos em [`proposal-pdf.tsx`](src/app/(app)/calculadora/proposal-pdf.tsx); regras em [`proposal.ts`](src/lib/proposal.ts); imagens e fontes em `public/proposta/`. |
 
 ## 🧮 Regras de cálculo (= planilha)
@@ -43,6 +44,20 @@ Fonte única de verdade: [`src/lib/calc.ts`](src/lib/calc.ts). Sem arredondament
 | AD | Situação da vigência | ativo · a vencer (≤ 60 dias) · vencido · sem data |
 | AE | Dias até vencer | `H − hoje` (calculado todo dia) |
 | AF | Situação financeira | a receber se saldo > 0 |
+
+### Omnis
+
+| Item | Fórmula |
+|---|---|
+| Valor por usuário/mês | tabela de faixas pela quantidade de usuários (todo o total usa o preço da faixa): até 15 → R$ 350 · 16 a 30 → R$ 250 · 31 a 50 → R$ 200 · 51 a 100 → R$ 150 · 101 a 300 → R$ 115 · 301 a 600 → R$ 99 · acima de 600 → R$ 89 |
+| Mensalidade | usuários × valor por usuário/mês |
+| 12 meses | mensalidade × 12 |
+| Franquia de IA | usuários × 300 créditos/mês |
+| Créditos da automação | itens no mês × créditos por item (passo simples 0,1 · normal 1,4 · com raciocínio 7,5) |
+| Consumo típico (1ª faixa) | conversas 36,2 mil + AI Engineer 6,5 mil a cada 300 usuários + automações; folga = franquia − consumo |
+| "Com o dobro das automações" | (conversas + AI Engineer + 2 × automações) ÷ franquia; aviso em 80% |
+| Crédito adicional | R$ 0,35, pacotes de 10 mil (R$ 3.500); exemplo por usuário = R$ 3.500 ÷ usuários |
+| Selo "Menor preço por pessoa" | faixa com o menor R$ por usuário (só com 2+ faixas, sem empate) |
 
 "Ou digitado": quando a planilha tem um valor fixo no lugar da fórmula (ex.: IOF real), ele fica salvo como **ajuste manual** e prevalece — igual à planilha.
 
@@ -79,6 +94,7 @@ Baseada em [datagroup.global](https://datagroup.global/pt-br/solucoes) e [claude
 | Anexos | Disco local (`data/uploads`) ou **Vercel Blob** em produção |
 | Sessão | JWT HS256 (`jose`) em cookie httpOnly |
 | Validação | Zod 4 |
+| IA (proposta Omnis) | `@anthropic-ai/sdk` — Claude Opus 5.5 com busca na web + structured outputs, chave de cada usuário |
 
 ## 🗂️ Estrutura
 
@@ -92,12 +108,19 @@ src/
 │  │  ├─ clientes/             # lista, novo, detalhe ([id]), campos de cliente e contrato
 │  │  ├─ planilha/             # visão com todas as colunas A → AJ
 │  │  ├─ metas/                # metas mensais
-│  │  └─ calculadora/          # simulador de proposta de licenças (mensal/anual)
+│  │  ├─ calculadora/          # simulador de proposta de licenças (mensal/anual)
+│  │  └─ omnis/                # proposta Omnis (item do menu abaixo de Calculadora)
+│  │     ├─ omnis-section.tsx  # tela (faixas, chave da API, casos de uso, PDF)
+│  │     ├─ omnis-actions.ts   # salvar/remover chave e pesquisar com IA
+│  │     └─ omnis-pdf.tsx      # PDF 16:9 da proposta Omnis
 │  ├─ files/[id]/route.ts      # download autenticado de anexos
 │  └─ actions.ts               # todas as mutações (Server Actions)
 ├─ components/                 # barra de meta, tentáculos, água-viva, UI base
 └─ lib/
-   ├─ calc.ts                  # ★ regras de negócio (= fórmulas da planilha)
+   ├─ calc.ts                  # ★ regras de negócio (= fórmulas da planilha + contas do Omnis)
+   ├─ omnis.ts                 # textos/casos da proposta Omnis (puro, testado em omnis.test.ts)
+   ├─ omnis-research.ts        # pesquisa da empresa com o Claude (servidor)
+   ├─ secret-box.ts            # criptografia AES-256-GCM da chave da API no banco
    ├─ labels.ts                # rótulos de status
    ├─ sheet-edit.ts            # regra de edição célula a célula (navegador e servidor)
    ├─ data.ts                  # consultas (sempre autenticadas)
@@ -162,6 +185,7 @@ O único serviço necessário é o **banco Turso**. Anexos ficam no próprio ban
 - Login sem senha nem confirmação por e-mail, **por decisão do negócio**: qualquer pessoa que digite um e-mail `@datagroup.global` válido entra. Se precisar endurecer, o próximo passo é enviar um link/código no primeiro acesso.
 - Toda página, action e download revalida a sessão no servidor (`src/lib/auth/dal.ts`); o `proxy.ts` é só o redirecionamento rápido.
 - Anexos só são servidos pela rota autenticada `/files/[id]`.
+- Chave da API do Claude (Omnis): uma por usuário, testada antes de salvar e guardada **criptografada** (AES-256-GCM, chave derivada do segredo do servidor — `src/lib/secret-box.ts`). Nunca volta para o navegador (a tela mostra só os 4 últimos caracteres). Se o segredo do servidor mudar, basta cadastrar a chave de novo. A pesquisa costuma levar de 1 a 3 min; o código encerra em 280 s com mensagem clara, antes do limite de `maxDuration = 300` da página /omnis (que vale para a Server Action). A chave precisa ter a **busca na web** liberada no console da Anthropic.
 
 ## 📌 Pendências
 
@@ -202,3 +226,7 @@ O único serviço necessário é o **banco Turso**. Anexos ficam no próprio ban
 | 2026-11-23 | Deploy na Vercel simplificado: basta conectar o Turso (aceita `TURSO_DATABASE_URL`/`TURSO_AUTH_TOKEN` da integração); `SESSION_SECRET` opcional (chave derivada do token do banco); anexos guardados no próprio banco (tabela `file_blobs`), sem Vercel Blob e sem endereço público. Testado simulando a Vercel. |
 | 2026-11-23 | Produção funcionando para qualquer pessoa com o link: Turso conectado, proteção de deploy da Vercel desligada (links de deploy pediam login na Vercel). Testado como visitante anônimo no link principal e num link de deploy: login, Clientes, Planilha, Metas e Calculadora OK. |
 | 2026-11-23 | Revisão completa (v0.5 + deploy): deploy de Preview não altera mais o banco de produção; nº da proposta acompanha a data de emissão; PDF só mostra preço/prazo/condição dos opcionais contratados; validação de opcional sem valor e licença sem preço; calculadora: dólar "5.432" = 5,432 (não 5 mil), quantidade só inteira ("1,5" não vira 15), preços negativos ignorados, "Restaurar padrões desta aba"; letras como Ø/ß no nº da proposta; nome do PDF limitado; produção nunca usa chave de desenvolvimento; anexo órfão removido se o cadastro falhar e 404 para anexo ausente. 76 testes + 33 fluxos + 14 correções + Calculadora (21) + PDF + layout (15 telas) + simulação Vercel. |
+| 2026-12-08 | Nova página **Omnis** (item do menu abaixo de Calculadora): faixas de usuários com conta direta, nome do cliente em toda a proposta, chave da API do Claude por usuário (criptografada no banco — migração `0003`) e pesquisa da empresa com IA para os casos de uso; PDF de 9 páginas no padrão da "Proposta Omnis para Unimed". Testes das contas e dos textos (104 testes). |
+| 2026-12-08 | Omnis: casos de uso viraram **um campo só** (o que a IA deve procurar sobre a empresa) + botão de pesquisa; a IA preenche toda a parte variável da proposta e a edição manual ficou recolhida. |
+| 2026-12-08 | Omnis: tabela de preços por faixa de usuários (R$ 350 até 15 … R$ 89 acima de 600); só se digita a quantidade de usuários e o valor por usuário, a mensalidade e o anual saem sozinhos para a proposta. Testes da tabela (receitas de cada faixa). |
+| 2026-12-08 | Revisão do Omnis: a pesquisa com IA dimensiona os casos pela franquia real (usuários da 1ª opção, não mais fixo em 90 mil); se a resposta vier cortada ou fora do formato, tenta de novo sozinha; prazo total de 280 s (dentro do limite de 300 s da página) com mensagem clara; mensagens em português para API sobrecarregada e busca na web desligada. PDF: com 3 opções, o selo "Menor preço por pessoa" e a franquia não se sobrepõem mais. |

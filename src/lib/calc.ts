@@ -357,3 +357,148 @@ export function licenseProposalSummary(clientTotalCents: number, totalQuantity: 
   const supportCents = supportFeeFor(totalQuantity) * months;
   return { clientTotalCents, supportCents, grandTotalCents: clientTotalCents + supportCents };
 }
+
+// ——— Omnis (proposta "Omnis: a IA que trabalha na operação") ———
+/*
+ * Preço por usuário por mês, com a IA inclusa. Cada faixa da proposta tem:
+ *   Mensalidade = usuários × preço por usuário
+ *   12 meses    = mensalidade × 12
+ *   Franquia    = usuários × 300 créditos por mês (300 usuários = 90 mil)
+ * O preço por usuário vem da tabela de faixas abaixo (só a quantidade de
+ * usuários é digitada): o total inteiro usa o preço da faixa em que cai.
+ */
+
+/** Contrato do Omnis: 12 meses. */
+export const OMNIS_MONTHS = 12;
+/** Franquia de IA por usuário por mês, em créditos. */
+export const OMNIS_CREDITS_PER_USER = 300;
+/**
+ * Tabela de preços por usuário/mês. `upTo` = maior quantidade da faixa
+ * (null = acima de 600, sem limite).
+ *   Até 15: R$ 350 · 16–30: R$ 250 · 31–50: R$ 200 · 51–100: R$ 150
+ *   101–300: R$ 115 · 301–600: R$ 99 · acima de 600: R$ 89
+ */
+export const OMNIS_PRICE_TABLE: readonly { upTo: number | null; priceCents: number }[] = [
+  { upTo: 15, priceCents: 350_00 },
+  { upTo: 30, priceCents: 250_00 },
+  { upTo: 50, priceCents: 200_00 },
+  { upTo: 100, priceCents: 150_00 },
+  { upTo: 300, priceCents: 115_00 },
+  { upTo: 600, priceCents: 99_00 },
+  { upTo: null, priceCents: 89_00 },
+];
+
+/** Preço por usuário/mês (centavos) para uma quantidade de usuários; 0 se não houver usuários. */
+export function omnisPricePerUserCents(users: number): number {
+  if (!Number.isFinite(users) || users <= 0) return 0;
+  const row = OMNIS_PRICE_TABLE.find((r) => r.upTo === null || users <= r.upTo);
+  return row ? row.priceCents : 0;
+}
+
+/** Nome da faixa da tabela: "Até 15", "16 a 30", …, "Acima de 600". */
+export function omnisPriceBandLabel(users: number): string {
+  if (!Number.isFinite(users) || users <= 0) return "—";
+  let from = 1;
+  for (const r of OMNIS_PRICE_TABLE) {
+    if (r.upTo === null) return `Acima de ${from - 1}`;
+    if (users <= r.upTo) return from === 1 ? `Até ${r.upTo}` : `${from} a ${r.upTo}`;
+    from = r.upTo + 1;
+  }
+  return "—";
+}
+
+/** Quantidades-padrão de usuários das opções da proposta (o preço sai da tabela). */
+export const OMNIS_DEFAULT_USERS: readonly number[] = [300, 600];
+/** Opções-padrão da proposta, com o preço da tabela. */
+export const OMNIS_DEFAULT_TIERS: readonly { users: number; priceCents: number }[] = OMNIS_DEFAULT_USERS.map((users) => ({
+  users,
+  priceCents: omnisPricePerUserCents(users),
+}));
+/** Crédito adicional: R$ 0,35, vendido em pacotes de 10 mil (R$ 3.500). */
+export const OMNIS_EXTRA_CREDIT_CENTS = 35;
+export const OMNIS_EXTRA_PACK_CREDITS = 10_000;
+/** O administrador recebe aviso quando o consumo passa de 80% da franquia. */
+export const OMNIS_ALERT_SHARE = 0.8;
+/**
+ * Consumo típico fora das automações, por usuário por mês (proposta de referência:
+ * 300 usuários → conversas 36,2 mil e AI Engineer 6,5 mil créditos).
+ */
+export const OMNIS_CHAT_CREDITS_PER_USER = 36_200 / 300;
+export const OMNIS_ENGINEER_CREDITS_PER_USER = 6_500 / 300;
+/** Créditos por passo de automação (nota da proposta): simples, normal e com raciocínio. */
+export const OMNIS_STEP_CREDITS = { simples: 0.1, normal: 1.4, raciocinio: 7.5 } as const;
+
+/** Uma faixa de preço: mensalidade, 12 meses e franquia de créditos. */
+export function omnisTier(users: number, priceCents: number) {
+  const monthlyCents = users * priceCents;
+  return {
+    users,
+    priceCents,
+    monthlyCents,
+    annualCents: monthlyCents * OMNIS_MONTHS,
+    creditsPerMonth: users * OMNIS_CREDITS_PER_USER,
+  };
+}
+
+export type OmnisTier = ReturnType<typeof omnisTier>;
+
+/** Índice da faixa com o menor preço por usuário (selo "Menor preço por pessoa"); null com 1 faixa ou empate. */
+export function omnisCheapestTier(tiers: ReadonlyArray<Pick<OmnisTier, "priceCents">>) {
+  if (tiers.length < 2) return null;
+  const min = Math.min(...tiers.map((t) => t.priceCents));
+  const idx = tiers.map((t, i) => (t.priceCents === min ? i : -1)).filter((i) => i >= 0);
+  return idx.length === 1 ? idx[0] : null;
+}
+
+export interface OmnisAutomation {
+  itemsPerMonth: number;
+  creditsPerItem: number;
+}
+
+/** Créditos no mês de uma automação = itens no mês × créditos por item. */
+export const omnisAutomationCredits = (a: OmnisAutomation) => a.itemsPerMonth * a.creditsPerItem;
+
+/**
+ * Consumo da franquia num mês típico (gráfico "Os quatro casos gastam X% da franquia"):
+ * conversas + AI Engineer (proporcionais aos usuários) + automações; folga = o que sobra.
+ */
+export function omnisUsage(users: number, automations: ReadonlyArray<OmnisAutomation>) {
+  const franchise = users * OMNIS_CREDITS_PER_USER;
+  const chat = users * OMNIS_CHAT_CREDITS_PER_USER;
+  const engineer = users * OMNIS_ENGINEER_CREDITS_PER_USER;
+  const items = automations.reduce((s, a) => s + a.itemsPerMonth, 0);
+  const cases = automations.reduce((s, a) => s + omnisAutomationCredits(a), 0);
+  const used = chat + engineer + cases;
+  const share = (credits: number) => (franchise === 0 ? 0 : credits / franchise);
+  const doubledShare = share(chat + engineer + 2 * cases);
+  return {
+    franchise,
+    chat,
+    engineer,
+    items,
+    cases,
+    slack: Math.max(0, franchise - used),
+    over: Math.max(0, used - franchise),
+    casesShare: share(cases),
+    usedShare: share(used),
+    /** "Com o dobro das automações, a franquia fica em X%". */
+    doubledShare,
+    doubledBelowAlert: doubledShare < OMNIS_ALERT_SHARE,
+  };
+}
+
+/**
+ * Exemplo de mês de pico: usa 1 pacote além da franquia. Custo do pacote e
+ * quanto isso dá por usuário naquele mês.
+ */
+export function omnisExtraExample(users: number) {
+  const franchise = users * OMNIS_CREDITS_PER_USER;
+  const packCents = OMNIS_EXTRA_PACK_CREDITS * OMNIS_EXTRA_CREDIT_CENTS;
+  return {
+    franchise,
+    peakCredits: franchise + OMNIS_EXTRA_PACK_CREDITS,
+    packCredits: OMNIS_EXTRA_PACK_CREDITS,
+    packCents,
+    perUserCents: users > 0 ? packCents / users : 0,
+  };
+}

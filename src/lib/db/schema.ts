@@ -44,6 +44,10 @@ export const users = sqliteTable("users", {
   name: text("name").notNull(),
   createdAt: createdAt(),
   lastLoginAt: text("last_login_at"),
+  /** Chave da API do Claude do usuário (pesquisa da proposta Omnis), criptografada — ver src/lib/secret-box.ts. */
+  anthropicKeyEnc: text("anthropic_key_enc"),
+  /** Últimos 4 caracteres da chave, para mostrar na tela ("…a1b2"). */
+  anthropicKeyHint: text("anthropic_key_hint"),
 });
 
 /** Cliente: colunas B, C, D, AH, AI, AJ. */

@@ -22,6 +22,13 @@
       "when": 1795482459200,
       "tag": "0002_chunky_tattoo",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1796748155018,
+      "tag": "0003_glossy_doctor_faustus",
+      "breakpoints": true
     }
   ]
 }

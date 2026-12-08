@@ -2,7 +2,7 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Calculator, Gauge, Loader2, Sheet, Target, Users } from "lucide-react";
+import { Bot, Calculator, Gauge, Loader2, Sheet, Target, Users } from "lucide-react";
 import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +12,7 @@ const items = [
   { href: "/planilha", label: "Planilha", icon: Sheet, match: (p: string) => p.startsWith("/planilha") },
   { href: "/metas", label: "Metas", icon: Target, match: (p: string) => p.startsWith("/metas") },
   { href: "/calculadora", label: "Calculadora", icon: Calculator, match: (p: string) => p.startsWith("/calculadora") },
+  { href: "/omnis", label: "Omnis", icon: Bot, match: (p: string) => p.startsWith("/omnis") },
 ] as const;
 
 export function NavLinks() {

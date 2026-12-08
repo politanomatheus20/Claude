@@ -10,6 +10,14 @@ import {
   goalProgress,
   licenseProposalSummary,
   MONTHLY_LICENSE_REFERENCE,
+  OMNIS_DEFAULT_TIERS,
+  omnisAutomationCredits,
+  omnisCheapestTier,
+  omnisPriceBandLabel,
+  omnisPricePerUserCents,
+  omnisExtraExample,
+  omnisTier,
+  omnisUsage,
   sumLicenseRows,
   supportFeeFor,
   type ContractValues,
@@ -343,5 +351,104 @@ describe("datas no horário de Brasília", () => {
     assert.equal(currentMonth(), today().slice(0, 7));
     assert.equal(isValidMonth("2026-13"), false);
     assert.equal(isValidMonth("2026-12"), true);
+  });
+});
+
+
+describe("Omnis — proposta (números da proposta de referência)", () => {
+  it("faixas: mensalidade, 12 meses e franquia", () => {
+    const a = omnisTier(300, 99_00);
+    assert.equal(a.monthlyCents, 29_700_00);
+    assert.equal(a.annualCents, 356_400_00);
+    assert.equal(a.creditsPerMonth, 90_000);
+    const b = omnisTier(600, 89_00);
+    assert.equal(b.monthlyCents, 53_400_00);
+    assert.equal(b.annualCents, 640_800_00);
+    assert.equal(b.creditsPerMonth, 180_000);
+  });
+
+  it("tabela de preços: o preço por usuário sai da quantidade", () => {
+    const cases: [number, number][] = [
+      [1, 350_00], [15, 350_00], [16, 250_00], [30, 250_00], [31, 200_00], [50, 200_00],
+      [51, 150_00], [100, 150_00], [101, 115_00], [300, 115_00], [301, 99_00], [600, 99_00],
+      [601, 89_00], [1000, 89_00],
+    ];
+    for (const [users, cents] of cases) assert.equal(omnisPricePerUserCents(users), cents, `${users} usuários`);
+    assert.equal(omnisPricePerUserCents(0), 0);
+    assert.equal(omnisPricePerUserCents(-3), 0);
+  });
+
+  it("tabela de preços: receitas da tabela (maior quantidade de cada faixa)", () => {
+    const rows: [number, number, number][] = [
+      [15, 5_250_00, 63_000_00],
+      [30, 7_500_00, 90_000_00],
+      [50, 10_000_00, 120_000_00],
+      [100, 15_000_00, 180_000_00],
+      [300, 34_500_00, 414_000_00],
+      [600, 59_400_00, 712_800_00],
+      [1000, 89_000_00, 1_068_000_00],
+    ];
+    for (const [users, monthly, annual] of rows) {
+      const t = omnisTier(users, omnisPricePerUserCents(users));
+      assert.equal(t.monthlyCents, monthly, `mensal ${users}`);
+      assert.equal(t.annualCents, annual, `anual ${users}`);
+    }
+  });
+
+  it("tabela de preços: nome da faixa", () => {
+    assert.equal(omnisPriceBandLabel(10), "Até 15");
+    assert.equal(omnisPriceBandLabel(16), "16 a 30");
+    assert.equal(omnisPriceBandLabel(300), "101 a 300");
+    assert.equal(omnisPriceBandLabel(601), "Acima de 600");
+    assert.equal(omnisPriceBandLabel(0), "—");
+  });
+
+  it("opções-padrão usam o preço da tabela", () => {
+    assert.deepEqual(OMNIS_DEFAULT_TIERS, [
+      { users: 300, priceCents: 115_00 },
+      { users: 600, priceCents: 99_00 },
+    ]);
+  });
+
+  it("selo de menor preço por pessoa", () => {
+    assert.equal(omnisCheapestTier([{ priceCents: 99_00 }, { priceCents: 89_00 }]), 1);
+    assert.equal(omnisCheapestTier([{ priceCents: 99_00 }]), null);
+    assert.equal(omnisCheapestTier([{ priceCents: 89_00 }, { priceCents: 89_00 }]), null);
+  });
+
+  it("os quatro casos gastam 15% da franquia e o dobro fica em 78%", () => {
+    const cases = [
+      { itemsPerMonth: 80, creditsPerItem: 8.9 },
+      { itemsPerMonth: 4_000, creditsPerItem: 1.4 },
+      { itemsPerMonth: 1_000, creditsPerItem: 2.8 },
+      { itemsPerMonth: 3_200, creditsPerItem: 1.4 },
+    ];
+    assert.equal(Math.round(omnisAutomationCredits(cases[0])), 712);
+    const u = omnisUsage(300, cases);
+    assert.equal(u.franchise, 90_000);
+    assert.equal(u.items, 8_280);
+    assert.equal(Math.round(u.cases), 13_592);
+    assert.equal(Math.round(u.chat), 36_200);
+    assert.equal(Math.round(u.engineer), 6_500);
+    assert.equal(Math.round(u.slack / 100) / 10, 33.7);
+    assert.equal(Math.round(u.casesShare * 100), 15);
+    assert.equal(Math.round(u.doubledShare * 100), 78);
+    assert.equal(u.doubledBelowAlert, true);
+  });
+
+  it("folga nunca negativa; excedente aparece em `over`", () => {
+    const u = omnisUsage(10, [{ itemsPerMonth: 10_000, creditsPerItem: 1.4 }]);
+    assert.equal(u.slack, 0);
+    assert.ok(u.over > 0);
+    assert.equal(u.doubledBelowAlert, false);
+    assert.equal(omnisUsage(0, []).casesShare, 0);
+  });
+
+  it("créditos adicionais: pacote de 10 mil por R$ 3.500, ~R$ 11,70 por usuário em 300", () => {
+    const e = omnisExtraExample(300);
+    assert.equal(e.peakCredits, 100_000);
+    assert.equal(e.packCents, 3_500_00);
+    assert.equal(Math.round(e.perUserCents / 10) * 10, 11_70);
+    assert.equal(omnisExtraExample(0).perUserCents, 0);
   });
 });
