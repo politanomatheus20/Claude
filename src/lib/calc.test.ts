@@ -15,6 +15,10 @@ import {
   omnisCheapestTier,
   omnisPriceBandLabel,
   omnisPricePerUserCents,
+  omnisPriceTableWith,
+  omnisPriceBandIndex,
+  omnisOptionPriceCents,
+  OMNIS_ARCHITECT_DEFAULT_CENTS,
   omnisExtraExample,
   omnisTier,
   omnisUsage,
@@ -394,7 +398,7 @@ describe("Omnis — proposta (números da proposta de referência)", () => {
 
   it("tabela de preços: o preço por usuário sai da quantidade", () => {
     const cases: [number, number][] = [
-      [1, 350_00], [15, 350_00], [16, 250_00], [30, 250_00], [31, 200_00], [50, 200_00],
+      [1, 300_00], [15, 300_00], [16, 250_00], [30, 250_00], [31, 200_00], [50, 200_00],
       [51, 150_00], [100, 150_00], [101, 115_00], [300, 115_00], [301, 99_00], [600, 99_00],
       [601, 89_00], [1000, 89_00],
     ];
@@ -405,7 +409,7 @@ describe("Omnis — proposta (números da proposta de referência)", () => {
 
   it("tabela de preços: receitas da tabela (maior quantidade de cada faixa)", () => {
     const rows: [number, number, number][] = [
-      [15, 5_250_00, 63_000_00],
+      [15, 4_500_00, 54_000_00],
       [30, 7_500_00, 90_000_00],
       [50, 10_000_00, 120_000_00],
       [100, 15_000_00, 180_000_00],
@@ -418,6 +422,45 @@ describe("Omnis — proposta (números da proposta de referência)", () => {
       assert.equal(t.monthlyCents, monthly, `mensal ${users}`);
       assert.equal(t.annualCents, annual, `anual ${users}`);
     }
+  });
+
+  it("tabela editada (condição especial): mesmas faixas, preços novos", () => {
+    const t = omnisPriceTableWith([280_00, null, undefined, 140_00, Number.NaN, -1, 85_00]);
+    assert.deepEqual(
+      t.map((r) => r.priceCents),
+      [280_00, 250_00, 200_00, 140_00, 115_00, 99_00, 85_00],
+    );
+    assert.deepEqual(t.map((r) => r.upTo), [15, 30, 50, 100, 300, 600, null]);
+    assert.equal(omnisPricePerUserCents(10, t), 280_00);
+    assert.equal(omnisPricePerUserCents(80, t), 140_00);
+    assert.equal(omnisPricePerUserCents(700, t), 85_00);
+    assert.equal(omnisPricePerUserCents(200, t), 115_00);
+    // tabela padrão não muda
+    assert.equal(omnisPricePerUserCents(10), 300_00);
+  });
+
+  it("preço da opção: digitado prevalece; sem ele, sai da tabela", () => {
+    assert.equal(omnisOptionPriceCents(300), 115_00);
+    assert.equal(omnisOptionPriceCents(300, null), 115_00);
+    assert.equal(omnisOptionPriceCents(300, 105_00), 105_00);
+    assert.equal(omnisOptionPriceCents(300, -5), 0);
+    assert.equal(omnisOptionPriceCents(300, Number.NaN), 115_00);
+    const t = omnisPriceTableWith([null, null, null, null, 110_00]);
+    assert.equal(omnisOptionPriceCents(300, null, t), 110_00);
+    assert.equal(omnisTier(300, omnisOptionPriceCents(300, 105_00)).annualCents, 378_000_00);
+  });
+
+  it("posição da faixa pela quantidade", () => {
+    assert.equal(omnisPriceBandIndex(0), -1);
+    assert.equal(omnisPriceBandIndex(1), 0);
+    assert.equal(omnisPriceBandIndex(15), 0);
+    assert.equal(omnisPriceBandIndex(16), 1);
+    assert.equal(omnisPriceBandIndex(300), 4);
+    assert.equal(omnisPriceBandIndex(601), 6);
+  });
+
+  it("AI Solutions Architect: valor padrão R$ 1.500,00", () => {
+    assert.equal(OMNIS_ARCHITECT_DEFAULT_CENTS, 1_500_00);
   });
 
   it("tabela de preços: nome da faixa", () => {

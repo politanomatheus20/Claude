@@ -8,6 +8,7 @@ import {
   OMNIS_REFERENCE_CONTENT,
   omnisContentSchema,
   omnisFileName,
+  omnisArchitectLine,
   omnisProblems,
   ofWhom,
   thousandsLabel,
@@ -95,5 +96,45 @@ describe("Proposta Omnis — textos", () => {
     assert.equal(c.casos[0].itensMes, 11);
     assert.equal(c.casos[0].creditosItem, 1.4);
     assert.ok(omnisContentSchema.safeParse(c).success);
+  });
+});
+
+describe("Proposta Omnis — serviço opcional AI Solutions Architect", () => {
+  const input = {
+    clientName: "Unimed",
+    issuedAt: "2026-12-08",
+    tiers: [
+      { users: 300, priceCents: 115_00 },
+      { users: 600, priceCents: 99_00 },
+    ],
+    content: OMNIS_REFERENCE_CONTENT,
+  };
+
+  it("padrão: aparece com R$ 1.500/mês, fora dos totais", () => {
+    const d = buildOmnisProposal({ ...input, architect: { included: true, cents: 1_500_00, recurrence: "mensal" } });
+    assert.deepEqual(d.investment.architect, { label: "AI Solutions Architect", tag: "Serviço opcional", value: "R$\u00A01.500/mês" });
+    assert.match(d.investment.included, /AI Solutions Architect é opcional, cobrado à parte/);
+    // não entra na mensalidade nem nos 12 meses
+    assert.equal(d.investment.tiers[0].monthlyCents, 34_500_00);
+    assert.equal(d.investment.tiers[0].annualCents, 414_000_00);
+  });
+
+  it("valor editado e valor único", () => {
+    assert.equal(omnisArchitectLine({ included: true, cents: 2_250_50, recurrence: "mensal" })?.value, "R$\u00A02.250,50/mês");
+    assert.equal(omnisArchitectLine({ included: true, cents: 9_000_00, recurrence: "unico" })?.value, "R$\u00A09.000 (único)");
+  });
+
+  it("excluído (ou ausente): não aparece em lugar nenhum", () => {
+    for (const architect of [undefined, { included: false, cents: 1_500_00, recurrence: "mensal" as const }]) {
+      const d = buildOmnisProposal({ ...input, architect });
+      assert.equal(d.investment.architect, null);
+      assert.doesNotMatch(d.investment.included, /Architect/);
+      assert.deepEqual(omnisProblems({ ...input, architect }), []);
+    }
+  });
+
+  it("incluído sem valor é pendência; excluído sem valor não é", () => {
+    assert.ok(omnisProblems({ ...input, architect: { included: true, cents: 0, recurrence: "mensal" } }).some((p) => p.includes("AI Solutions Architect")));
+    assert.deepEqual(omnisProblems({ ...input, architect: { included: false, cents: 0, recurrence: "mensal" } }), []);
   });
 });

@@ -277,10 +277,14 @@ function Investment({ d }: { d: OmnisProposalData }) {
   /** Com 3 faixas os cartões ficam estreitos: selo em linha própria e textos menores. */
   const compact = n >= 3;
   const anyBadge = d.investment.tiers.some((t) => t.cheapest);
+  /** Serviço opcional AI Solutions Architect (null = excluído da proposta). */
+  const arch = d.investment.architect;
+  /** Com a linha do serviço opcional, os cartões ficam mais justos para caber o texto e o rodapé. */
+  const tight = arch !== null;
   return (
     <Page size={[W, H]} style={[s.page, s.white]}>
       <Title>{d.investment.title}</Title>
-      <View style={{ flexDirection: "row", marginTop: 22 }}>
+      <View style={{ flexDirection: "row", marginTop: tight ? 16 : 22 }}>
         {d.investment.tiers.map((t, i) => {
           const hi = t.cheapest;
           const rows: [string, string][] = [
@@ -293,13 +297,13 @@ function Investment({ d }: { d: OmnisProposalData }) {
               key={i}
               style={[
                 s.card,
-                { width, marginLeft: i === 0 ? 0 : gap, paddingVertical: 22, paddingHorizontal: 25 },
+                { width, marginLeft: i === 0 ? 0 : gap, paddingVertical: tight ? 16 : 22, paddingHorizontal: 25 },
                 hi ? { backgroundColor: BLUE_SOFT, borderColor: BLUE } : {},
               ]}
             >
               {compact && anyBadge ? (
                 // Linha do selo em todos os cartões (vazia nos outros), para os cartões ficarem alinhados.
-                <View style={{ height: 22, marginBottom: 8, flexDirection: "row" }}>
+                <View style={{ height: 22, marginBottom: tight ? 4 : 8, flexDirection: "row" }}>
                   {hi ? <Text style={badgeStyle}>Menor preço por pessoa</Text> : null}
                 </View>
               ) : null}
@@ -307,19 +311,38 @@ function Investment({ d }: { d: OmnisProposalData }) {
                 <Text style={{ fontFamily: BODY, fontWeight: 700, fontSize: 19, color: NAVY }}>{intLabel(t.users)} usuários</Text>
                 {hi && !compact ? <Text style={badgeStyle}>Menor preço por pessoa</Text> : null}
               </View>
-              <Text style={{ marginTop: 14, fontFamily: HEAD, fontWeight: 700, fontSize: big, color: hi ? BLUE : NAVY, letterSpacing: -1 }}>{brlShort(t.priceCents)}</Text>
-              <Text style={{ fontSize: 11, color: MUTED, marginTop: 4, marginBottom: 14 }}>por usuário por mês, com a IA inclusa</Text>
+              <Text style={{ marginTop: tight ? 8 : 14, fontFamily: HEAD, fontWeight: 700, fontSize: big, color: hi ? BLUE : NAVY, letterSpacing: -1 }}>{brlShort(t.priceCents)}</Text>
+              <Text style={{ fontSize: 11, color: MUTED, marginTop: 4, marginBottom: tight ? 10 : 14 }}>por usuário por mês, com a IA inclusa</Text>
               {rows.map(([k, v]) => (
-                <View key={k} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 0.75, borderColor: hi ? "#C7D7F5" : LINE, paddingVertical: 9 }}>
+                <View key={k} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", borderTopWidth: 0.75, borderColor: hi ? "#C7D7F5" : LINE, paddingVertical: tight ? 7 : 9 }}>
                   <Text style={{ fontSize: compact ? 12.5 : 14, color: TEXT, flexShrink: 0, marginRight: 8 }}>{k}</Text>
                   <Text style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: NAVY, flexShrink: 1, textAlign: "right" }}>{v}</Text>
                 </View>
               ))}
+              {arch && compact ? (
+                // Cartão estreito: valor na linha do selo "serviço opcional", nome embaixo.
+                <View style={{ borderTopWidth: 0.75, borderStyle: "dashed", borderColor: hi ? "#9DB7E8" : "#C9CED8", paddingTop: 8, paddingBottom: 2 }}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 2 }}>
+                    <Text style={{ fontSize: 8.5, fontWeight: 700, color: BLUE, letterSpacing: 0.6 }}>{arch.tag.toUpperCase()}</Text>
+                    <Text style={{ fontSize: 12, fontWeight: 700, color: NAVY }}>{arch.value}</Text>
+                  </View>
+                  <Text style={{ fontSize: 12.5, color: TEXT }}>{arch.label}</Text>
+                </View>
+              ) : arch ? (
+                // Serviço opcional: abaixo da Franquia de IA, separado por linha tracejada (fora dos totais).
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", borderTopWidth: 0.75, borderStyle: "dashed", borderColor: hi ? "#9DB7E8" : "#C9CED8", paddingTop: 8, paddingBottom: 2 }}>
+                  <View style={{ flexShrink: 1, marginRight: 8 }}>
+                    <Text style={{ fontSize: 8.5, fontWeight: 700, color: BLUE, letterSpacing: 0.6, marginBottom: 2 }}>{arch.tag.toUpperCase()}</Text>
+                    <Text style={{ fontSize: compact ? 12.5 : 14, color: TEXT }}>{arch.label}</Text>
+                  </View>
+                  <Text style={{ fontSize: compact ? 12 : 13, fontWeight: 700, color: NAVY, flexShrink: 0, textAlign: "right" }}>{arch.value}</Text>
+                </View>
+              ) : null}
             </View>
           );
         })}
       </View>
-      <Text style={[s.p, { marginTop: 20, width: 720 }]}>{d.investment.included}</Text>
+      <Text style={[s.p, { marginTop: tight ? 12 : 20, width: tight ? W - 2 * X : 720 }]}>{d.investment.included}</Text>
       <Footer text={d.investment.footnote} page={6} />
     </Page>
   );

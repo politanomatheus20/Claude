@@ -282,12 +282,35 @@ export interface OmnisTierInput {
   priceCents: number;
 }
 
+/** Serviço opcional "AI Solutions Architect" (aparece abaixo da Franquia de IA, à parte do total). */
+export interface OmnisArchitectInput {
+  /** false = o item não aparece na proposta. */
+  included: boolean;
+  cents: number;
+  /** "mensal" = R$ X/mês · "unico" = valor único. */
+  recurrence: "mensal" | "unico";
+}
+
 export interface OmnisProposalInput {
   clientName: string;
   /** AAAA-MM-DD */
   issuedAt: string;
   tiers: readonly OmnisTierInput[];
   content: OmnisContent;
+  /** Ausente = sem o serviço opcional. */
+  architect?: OmnisArchitectInput;
+}
+
+export const OMNIS_ARCHITECT_LABEL = "AI Solutions Architect";
+
+/** Linha do serviço opcional nos cartões de investimento (null = não aparece). */
+export function omnisArchitectLine(a: OmnisArchitectInput | undefined) {
+  if (!a?.included) return null;
+  return {
+    label: OMNIS_ARCHITECT_LABEL,
+    tag: "Serviço opcional",
+    value: a.recurrence === "mensal" ? `${brlShort(a.cents)}/mês` : `${brlShort(a.cents)} (único)`,
+  };
 }
 
 export const isValidIso = (iso: string) => /^\d{4}-\d{2}-\d{2}$/.test(iso) && !Number.isNaN(parse(iso, "yyyy-MM-dd", new Date()).getTime());
@@ -303,6 +326,7 @@ export function omnisProblems(input: OmnisProposalInput) {
   if (input.tiers.length === 0) p.push("Inclua pelo menos uma faixa de usuários.");
   if (input.tiers.some((t) => !Number.isInteger(t.users) || t.users <= 0)) p.push("Informe a quantidade de usuários de cada faixa.");
   if (input.tiers.some((t) => t.priceCents <= 0)) p.push("Informe o preço por usuário de cada faixa.");
+  if (input.architect?.included && !(input.architect.cents > 0)) p.push("Informe o valor do AI Solutions Architect (ou desmarque o serviço opcional).");
   if (input.content.casos.length === 0) p.push("Inclua pelo menos um caso de uso.");
   if (input.content.casos.some((c) => !c.area.trim() || !c.citacao.trim())) p.push("Preencha a área e o pedido de cada caso de uso.");
   return p;
@@ -353,7 +377,8 @@ export function buildOmnisProposal(input: OmnisProposalInput) {
     investment: {
       title: tiers.length === 2 ? "O investimento, em duas faixas" : tiers.length > 2 ? `O investimento, em ${countWord(tiers.length).toLowerCase()} faixas` : "O investimento",
       tiers: tiers.map((t, i) => ({ ...t, cheapest: i === cheapest })),
-      included: `${tiers.length === 2 ? "Incluso nas duas faixas" : tiers.length > 2 ? "Incluso em todas as faixas" : "Incluso"}: a conversa com a IA, o AI Engineer, as automações rodando, os conectores do catálogo, a franquia de IA, a implantação e o suporte. Usuário a mais entra pelo mesmo preço.`,
+      architect: omnisArchitectLine(input.architect),
+      included: `${tiers.length === 2 ? "Incluso nas duas faixas" : tiers.length > 2 ? "Incluso em todas as faixas" : "Incluso"}: a conversa com a IA, o AI Engineer, as automações rodando, os conectores do catálogo, a franquia de IA, a implantação e o suporte. Usuário a mais entra pelo mesmo preço.${input.architect?.included ? ` O ${OMNIS_ARCHITECT_LABEL} é opcional, cobrado à parte.` : ""}`,
       footnote: "Valores em reais, com os impostos da nota fiscal do Omnis. Proposta válida por 30 dias.",
     },
     usage: {

@@ -5,19 +5,22 @@ import { useEffect, useState, useSyncExternalStore, useTransition } from "react"
 import { toast } from "sonner";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Select, Textarea } from "@/components/ui/field";
+import { Field, Input, MoneyInput, Select, Textarea } from "@/components/ui/field";
 import {
   OMNIS_CREDITS_PER_USER,
   OMNIS_DEFAULT_USERS,
+  OMNIS_ARCHITECT_DEFAULT_CENTS,
   OMNIS_PRICE_TABLE,
+  omnisOptionPriceCents,
+  omnisPriceBandIndex,
   omnisPriceBandLabel,
-  omnisPricePerUserCents,
+  omnisPriceTableWith,
   OMNIS_MONTHS,
   omnisAutomationCredits,
   omnisTier,
   omnisUsage,
 } from "@/lib/calc";
-import { money, parseDecimal, today } from "@/lib/format";
+import { centsToInput, money, parseDecimal, parseMoneyToCents, today } from "@/lib/format";
 import {
   buildOmnisProposal,
   intLabel,
@@ -27,6 +30,7 @@ import {
   omnisFileName,
   omnisProblems,
   thousandsLabel,
+  type OmnisArchitectInput,
   type OmnisCase,
   type OmnisContent,
   type OmnisIcon,
@@ -34,12 +38,33 @@ import {
 import { cn } from "@/lib/utils";
 import { removeAnthropicKey, researchOmnis, saveAnthropicKey } from "./omnis-actions";
 
-/** Só a quantidade de usuários é digitada; o preço sai da tabela (src/lib/calc.ts). */
+/**
+ * Opção da proposta: a quantidade de usuários é digitada; o preço sai da tabela
+ * (src/lib/calc.ts). `price` = preço digitado (condição especial); null = da tabela.
+ */
 interface TierState {
   users: string;
+  price: string | null;
 }
 
-const defaultTiers = (): TierState[] => OMNIS_DEFAULT_USERS.map((users) => ({ users: String(users) }));
+/** Serviço opcional AI Solutions Architect (abaixo da Franquia de IA na proposta). */
+interface ArchitectState {
+  included: boolean;
+  value: string;
+  recurrence: "mensal" | "unico";
+}
+
+const defaultTiers = (): TierState[] => OMNIS_DEFAULT_USERS.map((users) => ({ users: String(users), price: null }));
+/** Tabela de preços editável: um valor por faixa; null = preço padrão da faixa. */
+const defaultPriceTable = (): (string | null)[] => OMNIS_PRICE_TABLE.map(() => null);
+const defaultArchitect = (): ArchitectState => ({ included: true, value: centsToInput(OMNIS_ARCHITECT_DEFAULT_CENTS), recurrence: "mensal" });
+
+/** Valor em reais digitado → centavos (≥ 0); vazio ou inválido = null. */
+const toCentsOrNull = (v: string | null) => {
+  if (v === null || v.trim() === "") return null;
+  const c = parseMoneyToCents(v);
+  return c === null ? null : Math.max(0, c);
+};
 const MAX_TIERS = 3;
 const STORAGE_KEY = "omnis-proposta-v1";
 
@@ -62,11 +87,13 @@ interface Draft {
   sources: { title: string; url: string }[];
   researchedFor: string | null;
   focus: string;
+  priceTable: (string | null)[];
+  architect: ArchitectState;
 }
 
 /** Rascunho salvo neste navegador (não se perde ao recarregar a página). */
 function readDraft(): Draft {
-  const draft: Draft = { clientName: "", tiers: defaultTiers(), content: OMNIS_DEFAULT_CONTENT, sources: [], researchedFor: null, focus: "" };
+  const draft: Draft = { clientName: "", tiers: defaultTiers(), content: OMNIS_DEFAULT_CONTENT, sources: [], researchedFor: null, focus: "", priceTable: defaultPriceTable(), architect: defaultArchitect() };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return draft;
@@ -75,13 +102,27 @@ function readDraft(): Draft {
     if (Array.isArray(saved.tiers) && saved.tiers.length > 0) {
       draft.tiers = saved.tiers
         .slice(0, MAX_TIERS)
-        .map((t: Partial<TierState>) => ({ users: String(t.users ?? "").replace(/D/g, "") }));
+        .map((t: Partial<TierState>) => ({
+          users: String(t.users ?? "").replace(/\D/g, ""),
+          price: typeof t.price === "string" && t.price.trim() !== "" ? t.price : null,
+        }));
     }
     const parsed = omnisContentSchema.safeParse(saved.content);
     if (parsed.success) draft.content = parsed.data;
     if (Array.isArray(saved.sources)) draft.sources = saved.sources.filter((x: { url?: unknown }) => typeof x?.url === "string");
     if (typeof saved.researchedFor === "string") draft.researchedFor = saved.researchedFor;
     if (typeof saved.focus === "string") draft.focus = saved.focus;
+    if (Array.isArray(saved.priceTable)) {
+      draft.priceTable = OMNIS_PRICE_TABLE.map((_, i) => (typeof saved.priceTable[i] === "string" && saved.priceTable[i].trim() !== "" ? saved.priceTable[i] : null));
+    }
+    if (saved.architect && typeof saved.architect === "object") {
+      const a = saved.architect;
+      draft.architect = {
+        included: typeof a.included === "boolean" ? a.included : true,
+        value: typeof a.value === "string" ? a.value : centsToInput(OMNIS_ARCHITECT_DEFAULT_CENTS),
+        recurrence: a.recurrence === "unico" ? "unico" : "mensal",
+      };
+    }
   } catch {
     // armazenamento indisponível ou rascunho inválido: começa do padrão
   }
@@ -111,17 +152,19 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
   const [sources, setSources] = useState(draft.sources);
   const [researchedFor, setResearchedFor] = useState(draft.researchedFor);
   const [focus, setFocus] = useState(draft.focus);
+  const [priceTable, setPriceTable] = useState<(string | null)[]>(draft.priceTable);
+  const [architect, setArchitect] = useState<ArchitectState>(draft.architect);
   const [researching, setResearching] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [busy, setBusy] = useState<"download" | "preview" | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ clientName, tiers, content, sources, researchedFor, focus }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ clientName, tiers, content, sources, researchedFor, focus, priceTable, architect }));
     } catch {
       // sem armazenamento: segue sem rascunho
     }
-  }, [clientName, tiers, content, sources, researchedFor, focus]);
+  }, [clientName, tiers, content, sources, researchedFor, focus, priceTable, architect]);
 
   useEffect(() => {
     if (!researching) return;
@@ -130,17 +173,26 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
     return () => clearInterval(id);
   }, [researching]);
 
+  /** Tabela em uso: a padrão com os preços editados por cima. */
+  const table = omnisPriceTableWith(priceTable.map(toCentsOrNull));
+  const tableEdited = priceTable.some((v) => v !== null);
   const tierInputs = tiers.map((t) => {
     const users = parseCount(t.users);
-    return { users, priceCents: omnisPricePerUserCents(users) };
+    return { users, priceCents: omnisOptionPriceCents(users, toCentsOrNull(t.price), table), tablePriceCents: omnisOptionPriceCents(users, null, table) };
   });
+  const usedBands = new Set(tierInputs.map((t) => omnisPriceBandIndex(t.users)));
+  const architectInput: OmnisArchitectInput = {
+    included: architect.included,
+    cents: toCentsOrNull(architect.value) ?? 0,
+    recurrence: architect.recurrence,
+  };
   const computedTiers = tierInputs.map((t) => omnisTier(t.users, t.priceCents));
   const baseUsers = tierInputs[0]?.users ?? 0;
   const usage = omnisUsage(
     baseUsers,
     content.casos.map((c) => ({ itemsPerMonth: c.itensMes, creditsPerItem: c.creditosItem })),
   );
-  const input = { clientName, issuedAt, tiers: tierInputs, content };
+  const input = { clientName, issuedAt, tiers: tierInputs.map(({ users, priceCents }) => ({ users, priceCents })), content, architect: architectInput };
   const problems = omnisProblems(input);
 
   function setTier(i: number, patch: Partial<TierState>) {
@@ -210,7 +262,7 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
       <>
         {/* Cliente + faixas */}
         <Card className="min-w-0">
-          <CardHeader title="Cliente e investimento" description={`Digite só a quantidade de usuários: o preço por usuário sai da tabela de faixas e a conta vai direto para a proposta. Contrato de ${OMNIS_MONTHS} meses; franquia de ${OMNIS_CREDITS_PER_USER} créditos por usuário por mês.`} />
+          <CardHeader title="Cliente e investimento" description={`Digite a quantidade de usuários: o preço por usuário sai da tabela de faixas e a conta vai direto para a proposta. Para uma condição especial, edite o preço da opção ou a tabela. Contrato de ${OMNIS_MONTHS} meses; franquia de ${OMNIS_CREDITS_PER_USER} créditos por usuário por mês.`} />
           <div className="grid gap-4 px-5 pt-5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
             <Field label="Cliente *" htmlFor="om-client" hint='Substitui "Unimed" em toda a proposta.'>
               <Input id="om-client" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Ex.: Unimed" autoComplete="off" />
@@ -227,7 +279,7 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
                   <th className="px-2 py-2 text-left font-medium">Opção</th>
                   <th className="w-32 px-2 py-2 text-left font-medium">Usuários</th>
                   <th className="px-2 py-2 text-left font-medium">Faixa</th>
-                  <th className="px-2 py-2 text-right font-medium">Valor por usuário</th>
+                  <th className="w-44 px-2 py-2 text-right font-medium">Valor por usuário</th>
                   <th className="px-2 py-2 text-right font-medium">Mensalidade</th>
                   <th className="px-2 py-2 text-right font-medium">{OMNIS_MONTHS} meses</th>
                   <th className="px-2 py-2 text-right font-medium">Franquia de IA</th>
@@ -250,7 +302,14 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
                         />
                       </td>
                       <td className="px-2 py-2 whitespace-nowrap text-mist/60">{omnisPriceBandLabel(tierInputs[i].users)}</td>
-                      <td className="px-2 py-2 text-right whitespace-nowrap tabular">{c.priceCents > 0 ? money(c.priceCents) : "—"}</td>
+                      <td className="px-2 py-2">
+                        <PriceInput
+                          ariaLabel={`Valor por usuário — opção ${i + 1}`}
+                          override={t.price}
+                          autoCents={tierInputs[i].tablePriceCents}
+                          onChange={(v) => setTier(i, { price: v })}
+                        />
+                      </td>
                       <td className="px-2 py-2 text-right whitespace-nowrap tabular">{money(c.monthlyCents)}</td>
                       <td className="px-2 py-2 text-right font-medium whitespace-nowrap tabular">{money(c.annualCents)}</td>
                       <td className="px-2 py-2 text-right whitespace-nowrap text-mist/70 tabular">{thousandsLabel(c.creditsPerMonth)} créditos/mês</td>
@@ -268,7 +327,7 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
             </table>
             <div className="mt-2 flex flex-wrap gap-2 px-1">
               {tiers.length < MAX_TIERS ? (
-                <Button type="button" size="sm" variant="ghost" onClick={() => setTiers((ts) => [...ts, { users: "" }])}>
+                <Button type="button" size="sm" variant="ghost" onClick={() => setTiers((ts) => [...ts, { users: "", price: null }])}>
                   <Plus aria-hidden /> Adicionar opção
                 </Button>
               ) : null}
@@ -276,29 +335,81 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
                 <RotateCcw aria-hidden /> Opções padrão (300 e 600 usuários)
               </Button>
             </div>
-            <details className="mt-3 px-1">
-              <summary className="cursor-pointer text-xs font-medium text-mist/60 hover:text-mist">Tabela de preços por faixa de usuários</summary>
-              <table className="mt-2 w-full max-w-xl text-xs">
-                <thead>
-                  <tr className="text-mist/45">
-                    <th className="py-1 text-left font-medium">Faixa de usuários</th>
-                    <th className="py-1 text-right font-medium">Valor por usuário/mês</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/[0.05]">
-                  {OMNIS_PRICE_TABLE.map((r) => {
-                    const used = tierInputs.some((t) => t.users > 0 && t.priceCents === r.priceCents);
-                    const sample = r.upTo ?? Number.MAX_SAFE_INTEGER;
-                    return (
-                      <tr key={r.priceCents} className={cn(used ? "text-jelly-teal" : "text-mist/60")}>
-                        <td className="py-1">{omnisPriceBandLabel(sample)}</td>
-                        <td className="py-1 text-right tabular">{money(r.priceCents)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </details>
+            <div className="mt-4 rounded-xl border border-white/[0.07] bg-abyss-deep/30 p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-[13px] font-medium">Tabela de preços por faixa de usuários</p>
+                  <p className="text-xs text-mist/50">Valor por usuário/mês. Edite para uma condição especial — vale para todas as opções desta proposta.</p>
+                </div>
+                {tableEdited ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setPriceTable(defaultPriceTable())}>
+                    <RotateCcw aria-hidden /> Restaurar tabela padrão
+                  </Button>
+                ) : null}
+              </div>
+              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                {OMNIS_PRICE_TABLE.map((r, i) => {
+                  const label = omnisPriceBandLabel(r.upTo ?? Number.MAX_SAFE_INTEGER);
+                  return (
+                    <div key={i} className={cn("rounded-lg border px-3 py-2", usedBands.has(i) ? "border-jelly-teal/40 bg-jelly-teal/[0.06]" : "border-white/[0.06]")}>
+                      <p className={cn("mb-1 text-xs", usedBands.has(i) ? "text-jelly-teal" : "text-mist/60")}>
+                        {label}
+                        {usedBands.has(i) ? " · em uso" : ""}
+                      </p>
+                      <PriceInput
+                        ariaLabel={`Preço da faixa ${label}`}
+                        override={priceTable[i]}
+                        autoCents={r.priceCents}
+                        onChange={(v) => setPriceTable((pt) => pt.map((x, j) => (j === i ? v : x)))}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-white/[0.07] bg-abyss-deep/30 p-4">
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-[var(--color-jelly-teal,#35e8c8)]"
+                  checked={architect.included}
+                  onChange={(e) => setArchitect((a) => ({ ...a, included: e.target.checked }))}
+                  aria-label="Incluir AI Solutions Architect na proposta"
+                />
+                <span>
+                  <span className="block text-[13px] font-medium">Serviço opcional: AI Solutions Architect</span>
+                  <span className="block text-xs text-mist/50">
+                    {architect.included
+                      ? "Aparece em cada opção da proposta, abaixo da Franquia de IA, como serviço opcional (fora da mensalidade e dos 12 meses)."
+                      : "Desmarcado: o item não aparece na proposta."}
+                  </span>
+                </span>
+              </label>
+              {architect.included ? (
+                <div className="mt-3 flex flex-wrap items-end gap-3 pl-7">
+                  <Field label="Valor" htmlFor="om-arch-value" className="w-44">
+                    <MoneyInput
+                      id="om-arch-value"
+                      value={architect.value}
+                      onChange={(e) => setArchitect((a) => ({ ...a, value: e.target.value }))}
+                      className="text-right"
+                    />
+                  </Field>
+                  <Field label="Cobrança" htmlFor="om-arch-rec" className="w-40">
+                    <Select id="om-arch-rec" value={architect.recurrence} onChange={(e) => setArchitect((a) => ({ ...a, recurrence: e.target.value === "unico" ? "unico" : "mensal" }))}>
+                      <option value="mensal">por mês</option>
+                      <option value="unico">valor único</option>
+                    </Select>
+                  </Field>
+                  {toCentsOrNull(architect.value) !== OMNIS_ARCHITECT_DEFAULT_CENTS || architect.recurrence !== "mensal" ? (
+                    <Button type="button" size="sm" variant="ghost" className="mb-0.5" onClick={() => setArchitect(defaultArchitect())}>
+                      <RotateCcw aria-hidden /> Padrão (R$ 1.500,00 por mês)
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </div>
         </Card>
 
@@ -464,6 +575,61 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
           </div>
         </Card>
       </>
+  );
+}
+
+/**
+ * Preço "da tabela ou digitado": mostra o valor em uso; digitar fixa outro valor
+ * (destacado em laranja); ↺ volta ao valor da tabela. Vazio/inválido volta ao sair.
+ */
+function PriceInput({
+  ariaLabel,
+  override,
+  autoCents,
+  onChange,
+}: {
+  ariaLabel: string;
+  override: string | null;
+  autoCents: number;
+  onChange: (v: string | null) => void;
+}) {
+  const manual = override !== null;
+  return (
+    <div className="flex items-center justify-end gap-1">
+      {manual ? (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="size-8 shrink-0 text-warn/80 hover:text-warn"
+          aria-label={`Voltar ${ariaLabel} ao valor da tabela`}
+          title={`Voltar ao valor da tabela (${money(autoCents)})`}
+          onClick={() => onChange(null)}
+        >
+          <RotateCcw className="size-3.5" aria-hidden />
+        </Button>
+      ) : null}
+      <div className="relative w-32">
+        <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-xs text-mist/45">R$</span>
+        <input
+          aria-label={ariaLabel}
+          inputMode="decimal"
+          autoComplete="off"
+          value={override ?? (autoCents > 0 ? centsToInput(autoCents) : "")}
+          placeholder="—"
+          onChange={(e) => onChange(e.target.value)}
+          onFocus={(e) => e.target.select()}
+          onBlur={() => {
+            if (override !== null && toCentsOrNull(override) === null) onChange(null);
+          }}
+          title={manual ? `Valor digitado (tabela: ${money(autoCents)}). ↺ volta à tabela.` : "Valor da tabela. Digite para uma condição especial."}
+          className={cn(
+            "h-9 w-full rounded-md border bg-abyss-deep/60 pr-2 pl-8 text-right text-[13px] tabular outline-none transition focus:shadow-[0_0_0_2px_rgb(53_232_200/0.12)]",
+            manual ? "border-warn/50 text-warn focus:border-warn" : "border-white/10 text-mist focus:border-jelly-teal/60",
+          )}
+        />
+      </div>
+    </div>
   );
 }
 

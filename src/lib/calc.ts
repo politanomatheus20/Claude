@@ -391,11 +391,11 @@ export const OMNIS_CREDITS_PER_USER = 300;
 /**
  * Tabela de preços por usuário/mês. `upTo` = maior quantidade da faixa
  * (null = acima de 600, sem limite).
- *   Até 15: R$ 350 · 16–30: R$ 250 · 31–50: R$ 200 · 51–100: R$ 150
+ *   Até 15: R$ 300 · 16–30: R$ 250 · 31–50: R$ 200 · 51–100: R$ 150
  *   101–300: R$ 115 · 301–600: R$ 99 · acima de 600: R$ 89
  */
 export const OMNIS_PRICE_TABLE: readonly { upTo: number | null; priceCents: number }[] = [
-  { upTo: 15, priceCents: 350_00 },
+  { upTo: 15, priceCents: 300_00 },
   { upTo: 30, priceCents: 250_00 },
   { upTo: 50, priceCents: 200_00 },
   { upTo: 100, priceCents: 150_00 },
@@ -404,12 +404,46 @@ export const OMNIS_PRICE_TABLE: readonly { upTo: number | null; priceCents: numb
   { upTo: null, priceCents: 89_00 },
 ];
 
-/** Preço por usuário/mês (centavos) para uma quantidade de usuários; 0 se não houver usuários. */
-export function omnisPricePerUserCents(users: number): number {
+export type OmnisPriceTable = readonly { upTo: number | null; priceCents: number }[];
+
+/**
+ * Preço por usuário/mês (centavos) para uma quantidade de usuários; 0 se não houver
+ * usuários. `table` = tabela em uso (a padrão ou a editada na tela para uma condição especial).
+ */
+export function omnisPricePerUserCents(users: number, table: OmnisPriceTable = OMNIS_PRICE_TABLE): number {
   if (!Number.isFinite(users) || users <= 0) return 0;
-  const row = OMNIS_PRICE_TABLE.find((r) => r.upTo === null || users <= r.upTo);
-  return row ? row.priceCents : 0;
+  const row = table.find((r) => r.upTo === null || users <= r.upTo);
+  return row ? Math.max(0, row.priceCents) : 0;
 }
+
+/** Posição da faixa da tabela para uma quantidade de usuários (-1 se não houver usuários). */
+export function omnisPriceBandIndex(users: number): number {
+  if (!Number.isFinite(users) || users <= 0) return -1;
+  return OMNIS_PRICE_TABLE.findIndex((r) => r.upTo === null || users <= r.upTo);
+}
+
+/**
+ * Tabela com os preços editados (mesmas faixas da padrão). Preço ausente ou
+ * inválido usa o da tabela padrão.
+ */
+export function omnisPriceTableWith(prices: ReadonlyArray<number | null | undefined>): OmnisPriceTable {
+  return OMNIS_PRICE_TABLE.map((r, i) => {
+    const v = prices[i];
+    return { upTo: r.upTo, priceCents: typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : r.priceCents };
+  });
+}
+
+/**
+ * Preço por usuário de uma opção da proposta: o valor digitado (condição especial)
+ * prevalece; sem ele, sai da tabela pela quantidade de usuários.
+ */
+export function omnisOptionPriceCents(users: number, overrideCents: number | null = null, table: OmnisPriceTable = OMNIS_PRICE_TABLE) {
+  if (overrideCents !== null && Number.isFinite(overrideCents)) return Math.max(0, Math.round(overrideCents));
+  return omnisPricePerUserCents(users, table);
+}
+
+/** Serviço opcional "AI Solutions Architect": valor padrão (editável na tela). */
+export const OMNIS_ARCHITECT_DEFAULT_CENTS = 1_500_00;
 
 /** Nome da faixa da tabela: "Até 15", "16 a 30", …, "Acima de 600". */
 export function omnisPriceBandLabel(users: number): string {
