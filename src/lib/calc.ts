@@ -350,12 +350,28 @@ export function sumLicenseRows(rows: ReadonlyArray<LicenseCalcResult>, quantitie
 }
 
 /**
- * Indicadores: valor total cliente, suporte (pela quantidade total de licenças)
- * e a soma dos dois — no período (`months` = 1 mensal, 12 anual).
+ * Suporte mensal em uso: o valor digitado à mão (quando houver) prevalece sobre
+ * a faixa automática pela quantidade. `null` = automático. Nunca negativo.
  */
-export function licenseProposalSummary(clientTotalCents: number, totalQuantity: number, months: number) {
-  const supportCents = supportFeeFor(totalQuantity) * months;
-  return { clientTotalCents, supportCents, grandTotalCents: clientTotalCents + supportCents };
+export function supportMonthlyFor(totalQuantity: number, overrideMonthlyCents: number | null = null) {
+  if (overrideMonthlyCents !== null && Number.isFinite(overrideMonthlyCents)) return Math.max(0, Math.round(overrideMonthlyCents));
+  return supportFeeFor(totalQuantity);
+}
+
+/**
+ * Indicadores: valor total cliente, suporte (automático pela quantidade total de
+ * licenças, ou o valor mensal digitado) e a soma dos dois — no período
+ * (`months` = 1 mensal, 12 anual).
+ */
+export function licenseProposalSummary(
+  clientTotalCents: number,
+  totalQuantity: number,
+  months: number,
+  supportOverrideMonthlyCents: number | null = null,
+) {
+  const supportMonthlyCents = supportMonthlyFor(totalQuantity, supportOverrideMonthlyCents);
+  const supportCents = supportMonthlyCents * months;
+  return { clientTotalCents, supportMonthlyCents, supportCents, grandTotalCents: clientTotalCents + supportCents };
 }
 
 // ——— Omnis (proposta "Omnis: a IA que trabalha na operação") ———

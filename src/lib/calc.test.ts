@@ -20,6 +20,7 @@ import {
   omnisUsage,
   sumLicenseRows,
   supportFeeFor,
+  supportMonthlyFor,
   type ContractValues,
   type LicenseCalcRowInput,
   type LicenseReference,
@@ -325,6 +326,30 @@ describe("suporte por faixa de quantidade", () => {
     assert.equal(supportFeeFor(50), 2_800_00);
     assert.equal(supportFeeFor(51), 4_500_00);
     assert.equal(supportFeeFor(200), 4_500_00);
+  });
+
+  it("valor digitado prevalece sobre a faixa; null = automático", () => {
+    assert.equal(supportMonthlyFor(12), 990_00);
+    assert.equal(supportMonthlyFor(12, null), 990_00);
+    assert.equal(supportMonthlyFor(12, 750_00), 750_00);
+    assert.equal(supportMonthlyFor(3, 300_00), 300_00); // abaixo de 5 licenças também dá para cobrar
+    assert.equal(supportMonthlyFor(12, 0), 0); // zero digitado = sem suporte
+    assert.equal(supportMonthlyFor(12, -50_00), 0);
+    assert.equal(supportMonthlyFor(12, Number.NaN), 990_00);
+  });
+
+  it("indicadores com suporte digitado: mensal e anual (× 12)", () => {
+    const m = licenseProposalSummary(1_000_00, 12, 1, 750_00);
+    assert.equal(m.supportMonthlyCents, 750_00);
+    assert.equal(m.supportCents, 750_00);
+    assert.equal(m.grandTotalCents, 1_750_00);
+    const a = licenseProposalSummary(12_000_00, 12, 12, 750_00);
+    assert.equal(a.supportMonthlyCents, 750_00);
+    assert.equal(a.supportCents, 9_000_00);
+    assert.equal(a.grandTotalCents, 21_000_00);
+    const auto = licenseProposalSummary(1_000_00, 12, 1);
+    assert.equal(auto.supportMonthlyCents, 990_00);
+    assert.equal(auto.supportCents, 990_00);
   });
 });
 

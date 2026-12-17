@@ -13,7 +13,6 @@ import {
   computeLicenseRow,
   licenseProposalSummary,
   sumLicenseRows,
-  supportFeeFor,
   type LicenseCalcResult,
   type LicenseReference,
 } from "@/lib/calc";
@@ -103,6 +102,12 @@ export function LicenseCalculator() {
     anual: centsToInput(DEFAULT_FX_RATE_CENTS),
   }));
 
+  /**
+   * Suporte mensal digitado à mão (por aba). null = automático pela quantidade
+   * total de licenças (faixas de supportFeeFor em src/lib/calc.ts).
+   */
+  const [supportByMode, setSupportByMode] = useState<Record<Mode, string | null>>(() => ({ mensal: null, anual: null }));
+
   const { reference, months } = MODES[mode];
   const rows = rowsByMode[mode];
   const fxRate = fxByMode[mode];
@@ -129,6 +134,7 @@ export function LicenseCalculator() {
   function resetDefaults() {
     setRowsByMode((s) => ({ ...s, [mode]: reference.map(defaultRow) }));
     setFxByMode((s) => ({ ...s, [mode]: centsToInput(DEFAULT_FX_RATE_CENTS) }));
+    setSupportByMode((s) => ({ ...s, [mode]: null }));
   }
 
   const computed = useMemo(
@@ -158,7 +164,9 @@ export function LicenseCalculator() {
     () => rows.map((r, i) => ({ name: reference[i].name, quantity: quantities[i], unitPriceCents: toCents(r.unitPrice) })),
     [rows, reference, quantities],
   );
-  const summary = licenseProposalSummary(totals.clientTotalCents, totals.quantity, months);
+  const supportOverride = supportByMode[mode];
+  const summary = licenseProposalSummary(totals.clientTotalCents, totals.quantity, months, toOverrideCents(supportOverride));
+  const autoSupport = licenseProposalSummary(0, totals.quantity, 1);
   const period = mode === "mensal" ? "mensal" : "anual";
 
   return (
@@ -199,10 +207,14 @@ export function LicenseCalculator() {
 
         <div className="grid grid-cols-1 gap-4 border-t border-white/[0.06] px-5 py-4 sm:grid-cols-3">
           <Stat label={`Valor total cliente ${period}`} value={money(summary.clientTotalCents)} hint="somente licenças" />
-          <Stat
-            label={`Suporte ${period}`}
-            value={money(summary.supportCents)}
-            hint={`${totals.quantity} ${totals.quantity === 1 ? "licença" : "licenças"}${summary.supportCents === 0 ? " · a partir de 5" : ""}`}
+          <SupportField
+            override={supportOverride}
+            autoMonthlyCents={autoSupport.supportMonthlyCents}
+            usedMonthlyCents={summary.supportMonthlyCents}
+            periodCents={summary.supportCents}
+            months={months}
+            quantity={totals.quantity}
+            onChange={(v) => setSupportByMode((s) => ({ ...s, [mode]: v }))}
           />
           <Stat label={`Total ${period} (licenças + suporte)`} value={money(summary.grandTotalCents)} tone="positive" />
         </div>
@@ -210,7 +222,79 @@ export function LicenseCalculator() {
 
       <ReferencePanel reference={reference} onApply={(i, cents) => patch(i, "unitPrice", centsToInput(cents))} />
 
-      <ProposalBuilder billing={mode} licenses={proposalLicenses} supportMonthlyCents={supportFeeFor(totals.quantity)} />
+      <ProposalBuilder billing={mode} licenses={proposalLicenses} supportMonthlyCents={summary.supportMonthlyCents} />
+    </div>
+  );
+}
+
+/**
+ * Suporte mensal: mostra o valor automático (pela quantidade de licenças) e
+ * aceita um valor digitado, que prevalece no total e na proposta. ↺ volta ao automático.
+ */
+function SupportField({
+  override,
+  autoMonthlyCents,
+  usedMonthlyCents,
+  periodCents,
+  months,
+  quantity,
+  onChange,
+}: {
+  override: string | null;
+  autoMonthlyCents: number;
+  usedMonthlyCents: number;
+  periodCents: number;
+  months: number;
+  quantity: number;
+  onChange: (v: string | null) => void;
+}) {
+  const manual = override !== null;
+  const licencas = `${quantity} ${quantity === 1 ? "licença" : "licenças"}`;
+  return (
+    <div className="flex flex-col gap-1.5 px-5 py-4">
+      <label htmlFor="support-monthly" className="text-xs text-mist/50">
+        Suporte mensal {manual ? <span className="text-warn">(valor digitado)</span> : "(automático)"}
+      </label>
+      <div className="flex items-center gap-2">
+        <div className="relative">
+          <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-sm text-mist/45">R$</span>
+          <input
+            id="support-monthly"
+            inputMode="decimal"
+            value={override ?? centsToInput(autoMonthlyCents)}
+            onChange={(e) => onChange(e.target.value)}
+            onFocus={(e) => e.target.select()}
+            onBlur={() => {
+              // Campo apagado ou inválido volta ao automático.
+              if (override !== null && toOverrideCents(override) === null) onChange(null);
+            }}
+            title="Calculado pela quantidade de licenças. Digite para usar outro valor."
+            className={cn(
+              "h-9 w-40 rounded-md border bg-abyss-deep/60 pr-2 pl-9 text-right text-lg font-semibold tabular outline-none transition focus:shadow-[0_0_0_2px_rgb(53_232_200/0.12)]",
+              manual ? "border-warn/50 text-warn focus:border-warn" : "border-white/10 text-mist focus:border-jelly-teal/60",
+            )}
+          />
+        </div>
+        {manual ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-8 gap-1.5 px-2 text-xs"
+            onClick={() => onChange(null)}
+            title={`Voltar ao valor automático (${money(autoMonthlyCents)}/mês)`}
+          >
+            <RotateCcw className="size-3.5" aria-hidden />
+            Automático
+          </Button>
+        ) : null}
+      </div>
+      <p className="text-xs text-mist/40">
+        {months > 1 ? `${money(usedMonthlyCents)} × ${months} = ${money(periodCents)} no ano · ` : ""}
+        {manual
+          ? `automático seria ${money(autoMonthlyCents)} (${licencas})`
+          : `${licencas}${autoMonthlyCents === 0 ? " · a partir de 5" : ""}`}
+      </p>
     </div>
   );
 }
