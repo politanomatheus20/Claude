@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, Eye, KeyRound, LoaderCircle, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
+import { ChevronDown, Download, Eye, KeyRound, LoaderCircle, Plus, RotateCcw, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, useTransition } from "react";
 import { toast } from "sonner";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -88,12 +88,14 @@ interface Draft {
   researchedFor: string | null;
   focus: string;
   priceTable: (string | null)[];
+  /** Tabela de preços aberta (true) ou minimizada (false, padrão). */
+  priceTableOpen: boolean;
   architect: ArchitectState;
 }
 
 /** Rascunho salvo neste navegador (não se perde ao recarregar a página). */
 function readDraft(): Draft {
-  const draft: Draft = { clientName: "", tiers: defaultTiers(), content: OMNIS_DEFAULT_CONTENT, sources: [], researchedFor: null, focus: "", priceTable: defaultPriceTable(), architect: defaultArchitect() };
+  const draft: Draft = { clientName: "", tiers: defaultTiers(), content: OMNIS_DEFAULT_CONTENT, sources: [], researchedFor: null, focus: "", priceTable: defaultPriceTable(), priceTableOpen: false, architect: defaultArchitect() };
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return draft;
@@ -115,6 +117,7 @@ function readDraft(): Draft {
     if (Array.isArray(saved.priceTable)) {
       draft.priceTable = OMNIS_PRICE_TABLE.map((_, i) => (typeof saved.priceTable[i] === "string" && saved.priceTable[i].trim() !== "" ? saved.priceTable[i] : null));
     }
+    if (typeof saved.priceTableOpen === "boolean") draft.priceTableOpen = saved.priceTableOpen;
     if (saved.architect && typeof saved.architect === "object") {
       const a = saved.architect;
       draft.architect = {
@@ -154,17 +157,18 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
   const [focus, setFocus] = useState(draft.focus);
   const [priceTable, setPriceTable] = useState<(string | null)[]>(draft.priceTable);
   const [architect, setArchitect] = useState<ArchitectState>(draft.architect);
+  const [priceTableOpen, setPriceTableOpen] = useState(draft.priceTableOpen);
   const [researching, setResearching] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [busy, setBusy] = useState<"download" | "preview" | null>(null);
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ clientName, tiers, content, sources, researchedFor, focus, priceTable, architect }));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ clientName, tiers, content, sources, researchedFor, focus, priceTable, priceTableOpen, architect }));
     } catch {
       // sem armazenamento: segue sem rascunho
     }
-  }, [clientName, tiers, content, sources, researchedFor, focus, priceTable, architect]);
+  }, [clientName, tiers, content, sources, researchedFor, focus, priceTable, priceTableOpen, architect]);
 
   useEffect(() => {
     if (!researching) return;
@@ -335,19 +339,42 @@ function OmnisForm({ hasKey }: { hasKey: boolean }) {
                 <RotateCcw aria-hidden /> Opções padrão (300 e 600 usuários)
               </Button>
             </div>
-            <div className="mt-4 rounded-xl border border-white/[0.07] bg-abyss-deep/30 p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-[13px] font-medium">Tabela de preços por faixa de usuários</p>
-                  <p className="text-xs text-mist/50">Valor por usuário/mês. Edite para uma condição especial — vale para todas as opções desta proposta.</p>
-                </div>
-                {tableEdited ? (
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setPriceTable(defaultPriceTable())}>
-                    <RotateCcw aria-hidden /> Restaurar tabela padrão
+            <div className="mt-4 rounded-xl border border-white/[0.07] bg-abyss-deep/30">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                <button
+                  type="button"
+                  onClick={() => setPriceTableOpen((o) => !o)}
+                  aria-expanded={priceTableOpen}
+                  aria-controls="om-price-table"
+                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-jelly-teal/40"
+                >
+                  <ChevronDown className={cn("size-4 shrink-0 text-mist/50 transition-transform group-hover:text-mist", priceTableOpen ? "rotate-0" : "-rotate-90")} aria-hidden />
+                  <span className="min-w-0">
+                    <span className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
+                      Tabela de preços por faixa de usuários
+                      {tableEdited ? <span className="rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn">editada</span> : null}
+                    </span>
+                    <span className="block text-xs text-mist/50">
+                      {priceTableOpen
+                        ? "Valor por usuário/mês. Edite para uma condição especial — vale para todas as opções desta proposta."
+                        : usedBands.size > 0 && !usedBands.has(-1)
+                          ? `Em uso: ${[...usedBands].sort((a, b) => a - b).map((b) => `${omnisPriceBandLabel(OMNIS_PRICE_TABLE[b].upTo ?? Number.MAX_SAFE_INTEGER)} (${money(table[b].priceCents)})`).join(" · ")}`
+                          : "Clique para ver e editar os valores por faixa."}
+                    </span>
+                  </span>
+                </button>
+                <div className="flex items-center gap-1">
+                  {tableEdited ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setPriceTable(defaultPriceTable())}>
+                      <RotateCcw aria-hidden /> Restaurar tabela padrão
+                    </Button>
+                  ) : null}
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setPriceTableOpen((o) => !o)} aria-expanded={priceTableOpen} aria-controls="om-price-table">
+                    {priceTableOpen ? "Minimizar" : "Mostrar tabela"}
                   </Button>
-                ) : null}
+                </div>
               </div>
-              <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <div id="om-price-table" hidden={!priceTableOpen} className={cn(priceTableOpen ? "grid" : "hidden", "gap-2 border-t border-white/[0.06] px-4 pt-3 pb-4 sm:grid-cols-2 lg:grid-cols-4")}>
                 {OMNIS_PRICE_TABLE.map((r, i) => {
                   const label = omnisPriceBandLabel(r.upTo ?? Number.MAX_SAFE_INTEGER);
                   return (
