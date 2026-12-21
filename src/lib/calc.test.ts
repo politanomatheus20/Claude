@@ -30,6 +30,7 @@ import {
   wallClockSeconds,
   proRataFractionFromQuote,
   proRataSummary,
+  proRataRenewalFromQuote,
   licenseVendor,
   type ContractValues,
   type LicenseCalcRowInput,
@@ -630,5 +631,44 @@ describe("pro rata — Anthropic (nós pagamos) × cliente (com lucro)", () => {
     assert.equal(licenseVendor("Claude Team Standard"), "Anthropic");
     assert.equal(licenseVendor("ChatGPT Business"), "OpenAI");
     assert.equal(licenseVendor("Outra"), "Fornecedor");
+  });
+});
+
+describe("pro rata — descobrir o horário da renovação pelo valor da Anthropic", () => {
+  const base = { renewalDate: "2027-10-28", purchaseDate: "2026-12-21", periodMonths: 12 };
+  const charge = (renewalTime: string, purchaseTime: string) =>
+    proRataCents(6_600_00, proRataFraction({ ...base, renewalTime, purchaseTime })!.fraction);
+
+  it("caso real: R$ 5.629,86 visto às 09:00:00 → renovação 28/10/2027 por volta das 17:21:30", () => {
+    const r = proRataRenewalFromQuote({ ...base, purchaseTime: "09:00:00" }, 5_629_86, 6_600_00)!;
+    assert.equal(r.date, "2027-10-28");
+    assert.equal(r.matchesDate, true);
+    assert.equal(r.uncertaintySeconds, 24);
+    // o horário descoberto reproduz o valor da Anthropic
+    assert.equal(charge(r.time, "09:00:00"), 5_629_86);
+    const [h, m] = r.time.split(":").map(Number);
+    assert.equal(h, 17);
+    assert.equal(m, 21);
+  });
+
+  it("depois de descobrir o horário, outro momento bate no centavo (o valor cai com o tempo)", () => {
+    const { time } = proRataRenewalFromQuote({ ...base, purchaseTime: "09:00:00" }, 5_629_86, 6_600_00)!;
+    // 3h27min depois a Anthropic mostra R$ 5.627,26 (segunda tela do cliente)
+    assert.equal(charge(time, "12:27:00"), 5_627_26);
+    // um dia depois, cai cerca de R$ 18,08
+    assert.equal(proRataCents(6_600_00, proRataFraction({ ...base, purchaseDate: "2026-12-22", purchaseTime: "09:00:00", renewalTime: time })!.fraction), 5_611_78);
+  });
+
+  it("data da próxima fatura digitada errada (21/10) é detectada: o valor indica 28/10", () => {
+    const r = proRataRenewalFromQuote({ ...base, renewalDate: "2027-10-21", purchaseTime: "12:27:00" }, 5_627_26, 6_600_00)!;
+    assert.equal(r.matchesDate, false);
+    assert.equal(r.date, "2027-10-28");
+  });
+
+  it("sem horário da compra, valor inválido ou datas inválidas → null", () => {
+    assert.equal(proRataRenewalFromQuote({ ...base, purchaseTime: "" }, 5_629_86, 6_600_00), null);
+    assert.equal(proRataRenewalFromQuote({ ...base, purchaseTime: "09:00:00" }, 7_000_00, 6_600_00), null);
+    assert.equal(proRataRenewalFromQuote({ ...base, purchaseTime: "09:00:00" }, 0, 6_600_00), null);
+    assert.equal(proRataRenewalFromQuote({ ...base, renewalDate: "2027-02-31", purchaseTime: "09:00:00" }, 5_629_86, 6_600_00), null);
   });
 });

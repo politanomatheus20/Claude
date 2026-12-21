@@ -426,6 +426,59 @@ export function proRataFractionFromQuote(chargedCents: number, fullCents: number
   return chargedCents / fullCents;
 }
 
+/** Segundos de relógio → "AAAA-MM-DD" e "HH:MM:SS". */
+function wallClockParts(seconds: number) {
+  const d = new Date(Math.round(seconds) * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return {
+    date: `${String(d.getUTCFullYear()).padStart(4, "0")}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`,
+    time: `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`,
+  };
+}
+
+/**
+ * Descobre o momento exato da renovação (dia e HORA) a partir do valor que a
+ * Anthropic mostrou. A Anthropic (Stripe) cobra até o segundo:
+ *   cobrado = valor cheio × (renovação − compra) ÷ (renovação − início do período)
+ * Sabendo o valor cobrado e QUANDO ele foi visto (data + hora da compra), o
+ * tempo que faltava é fração × duração do período, e a renovação = compra + isso.
+ * Com o horário da renovação, qualquer simulação depois ("Agora") bate no centavo.
+ *
+ * `renewalDate` = a data da próxima fatura digitada (para a duração do período).
+ * Se o valor indicar outra data, `matchesDate` = false (data digitada errada).
+ * `uncertaintySeconds`: o centavo arredondado deixa uma folga de ± alguns segundos.
+ */
+export function proRataRenewalFromQuote(
+  input: { renewalDate: string; purchaseDate: string; purchaseTime: string; periodMonths: number },
+  chargedCents: number,
+  fullCents: number,
+) {
+  const f = proRataFractionFromQuote(chargedCents, fullCents);
+  const buy = wallClockSeconds(input.purchaseDate, input.purchaseTime);
+  if (f === null || buy === null || !input.purchaseTime.trim() || f <= 0 || f >= 1) return null;
+  const periodSecondsFor = (renewalDate: string) => {
+    const start = minusMonths(renewalDate, input.periodMonths);
+    const end = wallClockSeconds(renewalDate);
+    const begin = start ? wallClockSeconds(start) : null;
+    return end === null || begin === null || end <= begin ? null : end - begin;
+  };
+  let period = periodSecondsFor(input.renewalDate);
+  if (period === null) return null;
+  let renewal = buy + f * period;
+  // A data indicada pode ser outra (e o período, ter outra duração): recalcula uma vez.
+  const firstGuess = wallClockParts(renewal).date;
+  if (firstGuess !== input.renewalDate) {
+    const p2 = periodSecondsFor(firstGuess);
+    if (p2 !== null) {
+      period = p2;
+      renewal = buy + f * period;
+    }
+  }
+  const { date, time } = wallClockParts(renewal);
+  const halfCent = 0.5 / fullCents;
+  return { date, time, matchesDate: date === input.renewalDate, uncertaintySeconds: Math.ceil(halfCent * period) };
+}
+
 /** Valor proporcional, arredondado ao centavo (sobre o total, não por unidade — igual à Anthropic). */
 export const proRataCents = (fullPeriodCents: number, fraction: number) => Math.round(fullPeriodCents * fraction);
 

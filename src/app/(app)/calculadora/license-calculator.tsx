@@ -2,7 +2,7 @@
 
 import { motion } from "motion/react";
 import { CalendarDays, Clock, RotateCcw, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ANNUAL_LICENSE_REFERENCE,
   DEFAULT_FX_RATE_CENTS,
@@ -15,6 +15,7 @@ import {
   proRataDayRange,
   proRataFraction,
   proRataFractionFromQuote,
+  proRataRenewalFromQuote,
   proRataSummary,
   type ProRataLicenseLine,
   sumLicenseRows,
@@ -140,6 +141,20 @@ export function LicenseCalculator() {
     quoteCharged: "",
   }));
 
+  // A data/hora da renovação é da assinatura do cliente: fica salva neste navegador.
+  useEffect(() => {
+    if (!proRata.renewalDate) return;
+    try {
+      localStorage.setItem(PRO_RATA_KEY, JSON.stringify({ renewalDate: proRata.renewalDate, renewalTime: proRata.renewalTime }));
+    } catch {
+      // sem armazenamento: segue sem salvar
+    }
+  }, [proRata.renewalDate, proRata.renewalTime]);
+
+  function toggleProRata(on: boolean) {
+    setProRata((p) => (on && !p.renewalDate ? { ...p, on, ...readSavedRenewal() } : { ...p, on }));
+  }
+
   const { reference, months } = MODES[mode];
   const rows = rowsByMode[mode];
   const fxRate = fxByMode[mode];
@@ -253,7 +268,7 @@ export function LicenseCalculator() {
                   type="checkbox"
                   className="size-4 accent-[var(--color-jelly-teal,#35e8c8)]"
                   checked={proRata.on}
-                  onChange={(e) => setProRata((p) => ({ ...p, on: e.target.checked }))}
+                  onChange={(e) => toggleProRata(e.target.checked)}
                   aria-label="Calcular pro rata"
                 />
                 Pro rata (até a próxima fatura)
@@ -286,6 +301,20 @@ export function LicenseCalculator() {
       <ProposalBuilder billing={mode} licenses={proposalLicenses} supportMonthlyCents={summary.supportMonthlyCents} />
     </div>
   );
+}
+
+const PRO_RATA_KEY = "calculadora-pro-rata-v1";
+
+/** Última data/hora de renovação usada (salva no navegador). */
+function readSavedRenewal(): { renewalDate: string; renewalTime: string } {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PRO_RATA_KEY) ?? "{}");
+    const renewalDate = typeof saved.renewalDate === "string" ? (parseDateInput(saved.renewalDate) ?? "") : "";
+    const renewalTime = renewalDate && typeof saved.renewalTime === "string" ? (parseTimeInput(saved.renewalTime) ?? "") : "";
+    return { renewalDate, renewalTime };
+  } catch {
+    return { renewalDate: "", renewalTime: "" };
+  }
 }
 
 interface ProRataState {
@@ -590,9 +619,36 @@ function ProRataPanel({
           </label>
           <label className="flex flex-col gap-1.5 text-xs text-mist/60">
             &quot;Total a pagar hoje&quot; na Anthropic
-            <MoneyField ariaLabel="Total a pagar hoje na Anthropic" value={state.quoteCharged} onChange={(v) => onChange({ quoteCharged: v })} placeholder="ex.: 5.629,86" />
+            <MoneyField
+              ariaLabel="Total a pagar hoje na Anthropic"
+              value={state.quoteCharged}
+              onChange={(v) => onChange(state.quoteCharged.trim() || state.purchaseTime ? { quoteCharged: v } : { quoteCharged: v, purchaseDate: today(), purchaseTime: nowTime() })}
+              placeholder="ex.: 5.629,86"
+            />
             <span className="text-mist/40">O valor da tela &quot;Confirmar alterações&quot; da Anthropic.</span>
           </label>
+
+          <fieldset className="rounded-xl border border-white/[0.07] p-3.5 sm:col-span-2">
+            <legend className="px-1 text-xs font-medium text-mist/70">Descobrir o horário da renovação (para as próximas simulações baterem no centavo)</legend>
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_11rem]">
+              <DateField label="Próxima fatura" ariaLabel="Data da próxima fatura" value={state.renewalDate} onChange={(v) => onChange({ renewalDate: v })} />
+              <DateField
+                label="Dia em que viu o valor"
+                ariaLabel="Data em que viu o valor"
+                value={state.purchaseDate}
+                onChange={(v) => onChange({ purchaseDate: v })}
+                shortcut={{ label: "Hoje", onClick: () => onChange({ purchaseDate: today() }) }}
+              />
+              <TimeField
+                label="Hora em que viu"
+                ariaLabel="Hora em que viu o valor"
+                value={state.purchaseTime}
+                onChange={(v) => onChange({ purchaseTime: v })}
+                shortcut={{ label: "Agora", onClick: () => onChange({ purchaseTime: nowTime() }) }}
+              />
+            </div>
+            <RenewalDiscovery state={state} quoteFull={quoteFull} quoteCharged={quoteCharged} onChange={onChange} />
+          </fieldset>
         </div>
       )}
 
@@ -686,14 +742,65 @@ function ProRataPanel({
               </div>
             </dl>
 
+            {byDates && state.renewalTime && !state.purchaseTime ? (
+              <p className="mt-3 text-xs text-warn/90">
+                Falta o horário da compra: a Anthropic conta até o segundo. Use o botão <b>Agora</b> no horário da compra para bater no centavo.
+              </p>
+            ) : null}
             {vendorRange ? (
               <p className="mt-3 text-xs text-warn/90">
-                Sem os horários, a conta é por dias inteiros. Conforme o horário da compra e da renovação, a Anthropic cobraria entre {money(vendorRange.lowCents)} e {money(vendorRange.highCents)}. Para bater no centavo, informe os horários ou use &quot;Igual à Anthropic&quot;.
+                Sem os horários, a conta é por dias inteiros. Conforme o horário da compra e da renovação, a Anthropic cobraria entre {money(vendorRange.lowCents)} e {money(vendorRange.highCents)}. Para bater no centavo: em &quot;Igual à Anthropic&quot;, digite um valor que a Anthropic mostrou e use &quot;Descobrir o horário da renovação&quot;; depois informe o horário da compra (botão Agora).
               </p>
             ) : null}
           </>
         )}
       </div>
+    </div>
+  );
+}
+
+/** Mostra o horário da renovação descoberto pelo valor da Anthropic e aplica nas datas. */
+function RenewalDiscovery({
+  state,
+  quoteFull,
+  quoteCharged,
+  onChange,
+}: {
+  state: ProRataState;
+  quoteFull: number | null;
+  quoteCharged: number | null;
+  onChange: (patch: Partial<ProRataState>) => void;
+}) {
+  const missing = !state.renewalDate ? "a data da próxima fatura" : !state.purchaseDate || !state.purchaseTime ? "o dia e a hora em que viu o valor" : quoteCharged === null ? "o total a pagar hoje" : null;
+  if (missing) return <p className="mt-3 text-xs text-mist/45">Informe {missing} para descobrir o horário exato da renovação.</p>;
+  const r =
+    quoteFull !== null && quoteCharged !== null
+      ? proRataRenewalFromQuote({ renewalDate: state.renewalDate, purchaseDate: state.purchaseDate, purchaseTime: state.purchaseTime, periodMonths: LICENSE_CALC_MONTHS }, quoteCharged, quoteFull)
+      : null;
+  if (!r) return <p className="mt-3 text-xs text-warn/90">Não deu para descobrir: confira os valores (o total a pagar hoje precisa ser maior que zero e menor que o valor cheio).</p>;
+  const apply = () => onChange({ mode: "datas", renewalDate: r.date, renewalTime: r.time });
+  return (
+    <div className={cn("mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-3 py-2.5 text-[13px]", r.matchesDate ? "border-jelly-teal/30 bg-jelly-teal/[0.06]" : "border-warn/40 bg-warn/[0.06]")} data-testid="renewal-discovery">
+      <div className="min-w-0">
+        {r.matchesDate ? (
+          <p>
+            Renovação desta assinatura: <b className="tabular">{dateLabel(r.date)} às {r.time}</b> <span className="text-xs text-mist/50">(± {r.uncertaintySeconds} s)</span>
+          </p>
+        ) : (
+          <p className="text-warn">
+            A data da próxima fatura digitada ({dateLabel(state.renewalDate)}) não bate com o valor da Anthropic: pelo valor, a renovação é em{" "}
+            <b className="tabular">{dateLabel(r.date)} às {r.time}</b>. Confira a data na tela da Anthropic.
+          </p>
+        )}
+        <p className="text-xs text-mist/45">Com o horário da renovação, a simulação &quot;Pelas datas&quot; com o horário da compra (Agora) bate com a Anthropic.</p>
+      </div>
+      <button
+        type="button"
+        onClick={apply}
+        className="h-8 shrink-0 rounded-md bg-mist px-3 text-xs font-medium text-abyss-deep transition hover:bg-white"
+      >
+        {r.matchesDate ? "Usar nas datas" : `Corrigir para ${dateLabel(r.date)} e usar`}
+      </button>
     </div>
   );
 }
