@@ -1,8 +1,8 @@
 "use client";
 
 import { motion } from "motion/react";
-import { RotateCcw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { CalendarDays, Clock, RotateCcw, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import {
   ANNUAL_LICENSE_REFERENCE,
   DEFAULT_FX_RATE_CENTS,
@@ -12,6 +12,11 @@ import {
   NF_TAX_RATE,
   computeLicenseRow,
   licenseProposalSummary,
+  proRataDayRange,
+  proRataFraction,
+  proRataFractionFromQuote,
+  proRataSummary,
+  type ProRataLicenseLine,
   sumLicenseRows,
   type LicenseCalcResult,
   type LicenseReference,
@@ -19,7 +24,22 @@ import {
 import { Stat } from "@/components/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { centsToInput, money, parseDecimal, parseMoneyToCents, percent } from "@/lib/format";
+import {
+  centsToInput,
+  date as dateLabel,
+  isoToDateInput,
+  longDate,
+  maskDateInput,
+  maskTimeInput,
+  money,
+  nowTime,
+  parseDateInput,
+  parseDecimal,
+  parseMoneyToCents,
+  parseTimeInput,
+  percent,
+  today,
+} from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ProposalBuilder } from "./proposal-builder";
 
@@ -108,6 +128,18 @@ export function LicenseCalculator() {
    */
   const [supportByMode, setSupportByMode] = useState<Record<Mode, string | null>>(() => ({ mensal: null, anual: null }));
 
+  /** Pro rata (só na aba Anual): cobrança proporcional até a próxima fatura, igual à Anthropic. */
+  const [proRata, setProRata] = useState<ProRataState>(() => ({
+    on: false,
+    mode: "datas",
+    renewalDate: "",
+    renewalTime: "",
+    purchaseDate: today(),
+    purchaseTime: "",
+    quoteFull: "",
+    quoteCharged: "",
+  }));
+
   const { reference, months } = MODES[mode];
   const rows = rowsByMode[mode];
   const fxRate = fxByMode[mode];
@@ -168,6 +200,13 @@ export function LicenseCalculator() {
   const summary = licenseProposalSummary(totals.clientTotalCents, totals.quantity, months, toOverrideCents(supportOverride));
   const autoSupport = licenseProposalSummary(0, totals.quantity, 1);
   const period = mode === "mensal" ? "mensal" : "anual";
+  /** Pro rata: preço no fornecedor (valor unitário em reais, sem IOF) × preço ao cliente, por licença. */
+  const proRataLines: ProRataLicenseLine[] = rows.map((r, i) => ({
+    name: reference[i].name,
+    quantity: quantities[i],
+    vendorUnitCents: computed[i].unitCostCents,
+    clientUnitCents: toCents(r.unitPrice),
+  }));
 
   return (
     <div className="grid grid-cols-1 gap-4">
@@ -206,7 +245,21 @@ export function LicenseCalculator() {
         </div>
 
         <div className="grid grid-cols-1 gap-4 border-t border-white/[0.06] px-5 py-4 sm:grid-cols-3">
-          <Stat label={`Valor total cliente ${period}`} value={money(summary.clientTotalCents)} hint="somente licenças" />
+          <div>
+            <Stat label={`Valor total cliente ${period}`} value={money(summary.clientTotalCents)} hint="somente licenças" />
+            {mode === "anual" ? (
+              <label className="flex w-fit cursor-pointer items-center gap-2 px-5 text-[13px] text-mist/80 hover:text-mist">
+                <input
+                  type="checkbox"
+                  className="size-4 accent-[var(--color-jelly-teal,#35e8c8)]"
+                  checked={proRata.on}
+                  onChange={(e) => setProRata((p) => ({ ...p, on: e.target.checked }))}
+                  aria-label="Calcular pro rata"
+                />
+                Pro rata (até a próxima fatura)
+              </label>
+            ) : null}
+          </div>
           <SupportField
             override={supportOverride}
             autoMonthlyCents={autoSupport.supportMonthlyCents}
@@ -218,11 +271,446 @@ export function LicenseCalculator() {
           />
           <Stat label={`Total ${period} (licenças + suporte)`} value={money(summary.grandTotalCents)} tone="positive" />
         </div>
+        {mode === "anual" && proRata.on ? (
+          <ProRataPanel
+            state={proRata}
+            onChange={(patch) => setProRata((p) => ({ ...p, ...patch }))}
+            lines={proRataLines}
+            supportCents={summary.supportCents}
+          />
+        ) : null}
       </Card>
 
       <ReferencePanel reference={reference} onApply={(i, cents) => patch(i, "unitPrice", centsToInput(cents))} />
 
       <ProposalBuilder billing={mode} licenses={proposalLicenses} supportMonthlyCents={summary.supportMonthlyCents} />
+    </div>
+  );
+}
+
+interface ProRataState {
+  on: boolean;
+  /** "datas" = pela data da compra e da próxima fatura · "anthropic" = pela proporção que a Anthropic mostrou. */
+  mode: "datas" | "anthropic";
+  renewalDate: string;
+  renewalTime: string;
+  purchaseDate: string;
+  purchaseTime: string;
+  /** Valor cheio do ano na Anthropic — vazio = automático pela calculadora. */
+  quoteFull: string;
+  /** "Total a pagar hoje" mostrado pela Anthropic (ex.: 5.629,86). */
+  quoteCharged: string;
+}
+
+const fieldBox =
+  "flex h-10 items-center rounded-lg border bg-abyss-deep/60 text-sm text-mist transition focus-within:border-jelly-teal/60 focus-within:ring-2 focus-within:ring-jelly-teal/15";
+const fieldButton =
+  "flex h-full shrink-0 items-center gap-1 px-2.5 text-xs text-mist/55 transition hover:text-jelly-teal focus-visible:text-jelly-teal focus-visible:outline-none";
+
+/**
+ * Data digitada em dd/mm/aaaa (máscara automática; aceita colar "28 de out. de
+ * 2027") + botão que abre o calendário. Guarda "AAAA-MM-DD" ("" = sem data).
+ */
+function DateField({
+  label,
+  ariaLabel,
+  value,
+  onChange,
+  shortcut,
+}: {
+  label: string;
+  ariaLabel: string;
+  value: string;
+  onChange: (iso: string) => void;
+  shortcut?: { label: string; onClick: () => void };
+}) {
+  const [text, setText] = useState(() => isoToDateInput(value));
+  const [prev, setPrev] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  // Valor mudou por fora (calendário, atalho): o texto acompanha.
+  if (value !== prev) {
+    setPrev(value);
+    if ((parseDateInput(text) ?? "") !== value) setText(isoToDateInput(value));
+  }
+  const parsed = parseDateInput(text);
+  const invalid = !focused && text.trim() !== "" && parsed === null;
+
+  function change(raw: string) {
+    const t = maskDateInput(raw);
+    setText(t);
+    onChange(parseDateInput(t) ?? "");
+  }
+
+  function openPicker() {
+    const el = picker.current;
+    if (!el) return;
+    try {
+      el.showPicker();
+    } catch {
+      el.focus();
+      el.click();
+    }
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-xs text-mist/60">{label}</span>
+      <div className={cn(fieldBox, "relative", invalid ? "border-danger/70" : "border-white/10")}>
+        <input
+          aria-label={ariaLabel}
+          aria-invalid={invalid || undefined}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="dd/mm/aaaa"
+          value={text}
+          onChange={(e) => change(e.target.value)}
+          onFocus={(e) => {
+            setFocused(true);
+            e.target.select();
+          }}
+          onBlur={() => {
+            setFocused(false);
+            if (parsed) setText(isoToDateInput(parsed));
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown" && e.altKey) openPicker();
+          }}
+          className="h-full w-full min-w-0 bg-transparent pl-3 tabular tracking-wide outline-none placeholder:text-mist/30"
+        />
+        {shortcut ? (
+          <button type="button" onClick={shortcut.onClick} className={fieldButton}>
+            {shortcut.label}
+          </button>
+        ) : null}
+        <button type="button" onClick={openPicker} className={cn(fieldButton, "border-l border-white/10")} aria-label={`Abrir calendário — ${ariaLabel}`} title="Abrir calendário">
+          <CalendarDays className="size-4" />
+        </button>
+        {/* Calendário nativo do navegador, aberto pelo botão. */}
+        <input
+          ref={picker}
+          type="date"
+          tabIndex={-1}
+          aria-hidden
+          value={value}
+          onChange={(e) => {
+            onChange(e.target.value);
+            setText(isoToDateInput(e.target.value));
+          }}
+          className="pointer-events-none absolute bottom-0 left-0 h-0 w-full opacity-0 [color-scheme:dark]"
+        />
+      </div>
+      <span className={cn("min-h-4 text-[11px]", invalid ? "text-danger" : "text-mist/40")}>
+        {invalid ? "Data inválida — use dd/mm/aaaa" : value ? longDate(value) : "dd/mm/aaaa"}
+      </span>
+    </div>
+  );
+}
+
+/** Horário digitado em hh:mm:ss (máscara automática; segundos opcionais). Guarda "HH:MM[:SS]" ("" = sem horário). */
+function TimeField({
+  label,
+  ariaLabel,
+  value,
+  onChange,
+  shortcut,
+}: {
+  label: string;
+  ariaLabel: string;
+  value: string;
+  onChange: (time: string) => void;
+  shortcut?: { label: string; onClick: () => void };
+}) {
+  const [text, setText] = useState(value);
+  const [prev, setPrev] = useState(value);
+  const [focused, setFocused] = useState(false);
+  if (value !== prev) {
+    setPrev(value);
+    if ((parseTimeInput(text) ?? "") !== value) setText(value);
+  }
+  const parsed = parseTimeInput(text);
+  const invalid = !focused && text.trim() !== "" && parsed === null;
+
+  function change(raw: string) {
+    const t = maskTimeInput(raw);
+    setText(t);
+    onChange(parseTimeInput(t) ?? "");
+  }
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-xs text-mist/60">{label}</span>
+      <div className={cn(fieldBox, invalid ? "border-danger/70" : "border-white/10")}>
+        <Clock className="ml-3 size-4 shrink-0 text-mist/35" aria-hidden />
+        <input
+          aria-label={ariaLabel}
+          aria-invalid={invalid || undefined}
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="hh:mm:ss"
+          value={text}
+          onChange={(e) => change(e.target.value)}
+          onFocus={(e) => {
+            setFocused(true);
+            e.target.select();
+          }}
+          onBlur={() => {
+            setFocused(false);
+            if (parsed) setText(parsed);
+          }}
+          className="h-full w-full min-w-0 bg-transparent pl-2 tabular tracking-wide outline-none placeholder:text-mist/30"
+        />
+        {text ? (
+          <button type="button" onClick={() => change("")} className={fieldButton} aria-label={`Limpar ${ariaLabel}`} title="Limpar">
+            <X className="size-3.5" />
+          </button>
+        ) : shortcut ? (
+          <button type="button" onClick={shortcut.onClick} className={fieldButton}>
+            {shortcut.label}
+          </button>
+        ) : null}
+      </div>
+      <span className={cn("min-h-4 text-[11px]", invalid ? "text-danger" : "text-mist/40")}>
+        {invalid ? "Horário inválido — use hh:mm ou hh:mm:ss" : value ? "conta até o segundo" : "sem horário: conta o dia inteiro"}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Pro rata (só na aba Anual): o que pagamos à Anthropic e o que o cliente paga
+ * (com o nosso lucro), cada um = valor do ano × tempo que falta até a renovação
+ * ÷ duração do período — a mesma conta da Anthropic (regras em src/lib/calc.ts).
+ */
+function ProRataPanel({
+  state,
+  onChange,
+  lines,
+  supportCents,
+}: {
+  state: ProRataState;
+  onChange: (patch: Partial<ProRataState>) => void;
+  lines: ProRataLicenseLine[];
+  supportCents: number;
+}) {
+  const months = LICENSE_CALC_MONTHS;
+  const byDates = state.mode === "datas";
+  const input = {
+    renewalDate: state.renewalDate,
+    renewalTime: state.renewalTime,
+    purchaseDate: state.purchaseDate,
+    purchaseTime: state.purchaseTime,
+    periodMonths: months,
+  };
+  const full = proRataSummary(lines, months, 1, supportCents);
+  const f = byDates ? proRataFraction(input) : null;
+  // Modo Anthropic: o valor cheio vem da calculadora (Anthropic) se não for digitado.
+  const quoteFull = state.quoteFull.trim() ? parseMoneyToCents(state.quoteFull) : full.vendorFullCents;
+  const quoteCharged = parseMoneyToCents(state.quoteCharged);
+  const fraction = byDates
+    ? (f?.fraction ?? null)
+    : quoteFull !== null && quoteCharged !== null
+      ? proRataFractionFromQuote(quoteCharged, quoteFull)
+      : null;
+  const s = fraction === null ? null : proRataSummary(lines, months, fraction, supportCents);
+  const noTimes = !state.renewalTime && !state.purchaseTime;
+  const vendorRange = byDates && f && noTimes && full.vendorFullCents > 0 ? proRataDayRange(full.vendorFullCents, input) : null;
+  const vendorName = full.vendors.length === 1 ? full.vendors[0] : full.vendors.length === 0 ? "Anthropic" : "fornecedores";
+  const pct = (x: number) => `${(x * 100).toLocaleString("pt-BR", { minimumFractionDigits: 4, maximumFractionDigits: 4 })}%`;
+
+  return (
+    <div className="border-t border-white/[0.06] px-5 py-4" role="region" aria-label="Pro rata">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-[13px] font-medium">Pro rata — cobrança proporcional até a próxima fatura</p>
+          <p className="text-xs text-mist/50">
+            Mesma conta da Anthropic: valor do ano × tempo que falta até a renovação ÷ duração do período (12 meses).
+          </p>
+        </div>
+        <div className="inline-grid grid-cols-2 rounded-lg border border-white/10 bg-abyss-deep/60 p-1 text-xs" role="radiogroup" aria-label="Como calcular a pro rata">
+          {(
+            [
+              ["datas", "Pelas datas"],
+              ["anthropic", "Igual à Anthropic"],
+            ] as const
+          ).map(([v, label]) => (
+            <label key={v} className={cn("cursor-pointer rounded-md px-3 py-1.5 text-center transition", state.mode === v ? "bg-mist text-abyss-deep" : "text-mist/60 hover:text-mist")}>
+              <input type="radio" name="proRataMode" value={v} checked={state.mode === v} onChange={() => onChange({ mode: v })} className="sr-only" />
+              {label}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {byDates ? (
+        <div className="grid gap-3 lg:grid-cols-2">
+          <fieldset className="rounded-xl border border-white/[0.07] p-3.5">
+            <legend className="px-1 text-xs font-medium text-mist/70">Próxima fatura (renovação)</legend>
+            <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
+              <DateField label="Data" ariaLabel="Data da próxima fatura" value={state.renewalDate} onChange={(v) => onChange({ renewalDate: v })} />
+              <TimeField label="Horário (opcional)" ariaLabel="Horário da renovação" value={state.renewalTime} onChange={(v) => onChange({ renewalTime: v })} />
+            </div>
+          </fieldset>
+          <fieldset className="rounded-xl border border-white/[0.07] p-3.5">
+            <legend className="px-1 text-xs font-medium text-mist/70">Compra</legend>
+            <div className="grid gap-3 sm:grid-cols-[1fr_11rem]">
+              <DateField
+                label="Data"
+                ariaLabel="Data da compra"
+                value={state.purchaseDate}
+                onChange={(v) => onChange({ purchaseDate: v })}
+                shortcut={{ label: "Hoje", onClick: () => onChange({ purchaseDate: today() }) }}
+              />
+              <TimeField
+                label="Horário (opcional)"
+                ariaLabel="Horário da compra"
+                value={state.purchaseTime}
+                onChange={(v) => onChange({ purchaseTime: v })}
+                shortcut={{ label: "Agora", onClick: () => onChange({ purchaseTime: nowTime() }) }}
+              />
+            </div>
+          </fieldset>
+          <p className="text-xs text-mist/45 lg:col-span-2">
+            Digite só os números (as barras e os dois-pontos entram sozinhos) ou use o calendário. A data também pode ser colada como aparece na Anthropic (&quot;28 de out. de 2027&quot;). Os horários são opcionais: a Anthropic conta o tempo até o segundo; sem eles, a conta é por dias inteiros.
+          </p>
+        </div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="flex flex-col gap-1.5 text-xs text-mist/60">
+            Valor cheio do ano na Anthropic
+            <MoneyField
+              ariaLabel="Valor cheio na Anthropic"
+              value={state.quoteFull}
+              onChange={(v) => onChange({ quoteFull: v })}
+              placeholder={full.vendorFullCents > 0 ? centsToInput(full.vendorFullCents) : "ex.: 6.600,00"}
+            />
+            <span className="text-mist/40">
+              {state.quoteFull.trim() ? "Valor digitado." : `Automático pela calculadora: ${money(full.vendorFullCents)} (assentos × preço Anthropic × 12).`}
+            </span>
+          </label>
+          <label className="flex flex-col gap-1.5 text-xs text-mist/60">
+            &quot;Total a pagar hoje&quot; na Anthropic
+            <MoneyField ariaLabel="Total a pagar hoje na Anthropic" value={state.quoteCharged} onChange={(v) => onChange({ quoteCharged: v })} placeholder="ex.: 5.629,86" />
+            <span className="text-mist/40">O valor da tela &quot;Confirmar alterações&quot; da Anthropic.</span>
+          </label>
+        </div>
+      )}
+
+      <div className="mt-4 rounded-xl border border-white/[0.07] bg-abyss-deep/40 px-4 py-3 text-[13px]" aria-live="polite">
+        {full.rows.length === 0 ? (
+          <p className="text-mist/55">Informe a quantidade de licenças na calculadora acima.</p>
+        ) : s === null || fraction === null ? (
+          <p className="text-mist/55">
+            {byDates
+              ? "Informe a data da próxima fatura (e confira a data da compra) para calcular."
+              : "Informe o total a pagar hoje que a Anthropic mostrou (não pode passar do valor cheio)."}
+          </p>
+        ) : (
+          <>
+            <p className="mb-3 text-xs text-mist/55">
+              {byDates && f ? (
+                <>
+                  Período {dateLabel(f.periodStart)} → {dateLabel(state.renewalDate)} ({f.periodDays.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} dias) · faltam {f.remainingDays} {f.remainingDays === 1 ? "dia" : "dias"}
+                  {f.remainingHours || f.remainingMins || f.remainingSecs
+                    ? ` ${f.remainingHours}h${String(f.remainingMins).padStart(2, "0")}min${f.remainingSecs ? `${String(f.remainingSecs).padStart(2, "0")}s` : ""}`
+                    : ""}{" "}
+                  · {pct(fraction)} do ano
+                  {f.outside === "antes" ? " · compra antes do início do período: cobra o ano inteiro" : f.outside === "depois" ? " · compra na renovação ou depois: nada a cobrar" : ""}
+                </>
+              ) : (
+                <>Proporção da Anthropic: {pct(fraction)} do ano</>
+              )}
+            </p>
+
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-[13px]" aria-label="Resumo da pro rata">
+                <thead>
+                  <tr className="text-xs text-mist/50">
+                    <th className="pb-2 font-normal">Licença</th>
+                    <th className="pb-2 text-right font-normal">Preço {vendorName} (mês)</th>
+                    <th className="pb-2 text-right font-normal">{vendorName} — nós pagamos</th>
+                    <th className="pb-2 text-right font-normal">Preço cliente (mês)</th>
+                    <th className="pb-2 text-right font-normal">Cliente paga</th>
+                  </tr>
+                </thead>
+                <tbody className="tabular">
+                  {s.rows.map((r) => (
+                    <tr key={r.name} className="border-t border-white/[0.05]">
+                      <td className="py-1.5">
+                        {r.quantity} × {r.name}
+                        {full.vendors.length > 1 ? <span className="ml-1 text-xs text-mist/40">({r.vendor})</span> : null}
+                      </td>
+                      <td className="py-1.5 text-right text-mist/70">{money(r.vendorUnitCents)}</td>
+                      <td className="py-1.5 text-right">
+                        {money(r.vendorCents)}
+                        <span className="block text-[11px] text-mist/40">ano {money(r.vendorFullCents)}</span>
+                      </td>
+                      <td className="py-1.5 text-right text-mist/70">{money(r.clientUnitCents)}</td>
+                      <td className="py-1.5 text-right">
+                        {money(r.clientCents)}
+                        <span className="block text-[11px] text-mist/40">ano {money(r.clientFullCents)}</span>
+                      </td>
+                    </tr>
+                  ))}
+                  {s.supportCents > 0 ? (
+                    <tr className="border-t border-white/[0.05]">
+                      <td className="py-1.5">Suporte</td>
+                      <td className="py-1.5 text-right text-mist/40">—</td>
+                      <td className="py-1.5 text-right text-mist/40">—</td>
+                      <td className="py-1.5 text-right text-mist/70">{money(supportCents / months)}</td>
+                      <td className="py-1.5 text-right">
+                        {money(s.supportCents)}
+                        <span className="block text-[11px] text-mist/40">ano {money(supportCents)}</span>
+                      </td>
+                    </tr>
+                  ) : null}
+                </tbody>
+              </table>
+            </div>
+
+            <dl className="mt-3 grid gap-3 border-t border-white/[0.07] pt-3 sm:grid-cols-3">
+              <div>
+                <dt className="text-xs text-mist/55">Total {vendorName} — nós pagamos hoje</dt>
+                <dd className="tabular text-lg font-semibold" data-testid="pro-rata-vendor">{money(s.vendorCents)}</dd>
+                <dd className="text-[11px] text-mist/40">ano cheio {money(s.vendorFullCents)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-mist/55">Total a pagar hoje — cliente</dt>
+                <dd className="tabular text-lg font-semibold text-jelly-teal" data-testid="pro-rata-total">{money(s.clientCents)}</dd>
+                <dd className="text-[11px] text-mist/40">licenças {money(s.clientLicensesCents)}{s.supportCents > 0 ? ` + suporte ${money(s.supportCents)}` : ""}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-mist/55">Diferença (nosso lucro bruto)</dt>
+                <dd className={cn("tabular text-lg font-semibold", s.differenceCents < 0 ? "text-danger" : "")} data-testid="pro-rata-diff">{money(s.differenceCents)}</dd>
+                <dd className="text-[11px] text-mist/40">cliente − {vendorName}, antes de impostos e IOF</dd>
+              </div>
+            </dl>
+
+            {vendorRange ? (
+              <p className="mt-3 text-xs text-warn/90">
+                Sem os horários, a conta é por dias inteiros. Conforme o horário da compra e da renovação, a Anthropic cobraria entre {money(vendorRange.lowCents)} e {money(vendorRange.highCents)}. Para bater no centavo, informe os horários ou use &quot;Igual à Anthropic&quot;.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function MoneyField({ ariaLabel, value, onChange, placeholder }: { ariaLabel: string; value: string; onChange: (v: string) => void; placeholder?: string }) {
+  return (
+    <div className="relative w-48">
+      <span className="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-xs text-mist/45">R$</span>
+      <input
+        aria-label={ariaLabel}
+        inputMode="decimal"
+        autoComplete="off"
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="h-9 w-full rounded-md border border-white/10 bg-abyss-deep/60 pr-2 pl-8 text-right text-[13px] tabular text-mist outline-none focus:border-jelly-teal/60"
+      />
     </div>
   );
 }

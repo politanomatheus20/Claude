@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { SESSION_COOKIE, verifySession } from "@/lib/auth/session";
 
 /**
- * Redirecionamento otimista: sem sessão → /login; com sessão em /login → painel.
+ * Redirecionamento otimista: sem sessão → /login; com sessão em /login → clientes.
  * A verificação definitiva acontece no DAL (src/lib/auth/dal.ts).
  */
 export async function proxy(request: NextRequest) {
@@ -14,7 +14,7 @@ export async function proxy(request: NextRequest) {
     return NextResponse.redirect(url);
   }
   if (session && isLogin) {
-    return NextResponse.redirect(new URL("/", request.url));
+    return NextResponse.redirect(new URL("/clientes", request.url));
   }
   return NextResponse.next();
 }

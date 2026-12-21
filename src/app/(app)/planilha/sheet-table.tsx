@@ -368,7 +368,6 @@ export function SheetTable({ initialRows }: { initialRows: SheetRowData[] }) {
     () => Object.fromEntries(ALL.filter((c) => c.sum).map((c) => [c.key, visible.reduce((s, x) => s + (c.num?.(x) ?? 0), 0)])) as Record<string, number>,
     [visible],
   );
-  const goal = visible.reduce((s, x) => s + x.calc.goalContribution, 0);
 
   function exportCsv() {
     const header = ["Tipo", ...ALL.map((c) => `${c.key} · ${c.title}`)];
@@ -456,7 +455,7 @@ export function SheetTable({ initialRows }: { initialRows: SheetRowData[] }) {
           <span className="size-2 rounded-sm bg-white/15" /> calculado
         </span>
         <span className="tabular ml-auto">
-          Resultado <b className={(totals.T ?? 0) < 0 ? "text-danger" : "text-jelly-teal"}>{money(totals.T ?? 0)}</b> · na meta/mês <b className="text-mist/80">{money(goal)}</b>
+          Resultado <b className={(totals.T ?? 0) < 0 ? "text-danger" : "text-jelly-teal"}>{money(totals.T ?? 0)}</b>
         </span>
       </div>
 

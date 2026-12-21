@@ -4,10 +4,10 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "Metas Claude · DataGroup",
-    template: "%s · Metas Claude · DataGroup",
+    default: "Claude · DataGroup",
+    template: "%s · Claude · DataGroup",
   },
-  description: "Gestão de clientes, propostas e metas da operação Claude da DataGroup.",
+  description: "Gestão de clientes e propostas da operação Claude da DataGroup.",
   icons: { icon: "/brand/favicon.svg" },
   robots: { index: false, follow: false },
 };

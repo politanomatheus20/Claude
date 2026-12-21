@@ -19,9 +19,6 @@
  *   AA Valor por parcela       = L ÷ Z           | valor digitado
  *   AC Saldo a receber         = AA × Z − AB
  *   AE Dias até vencer         = H − hoje
- *
- * Meta mensal (regra do negócio): soma APENAS a consultoria do mês —
- * suporte mensal (anual ÷ 12) + treinamento ÷ 12  ⇔  S ÷ 12.
  */
 
 import type { PaymentType } from "./db/schema";
@@ -90,10 +87,6 @@ export const consulting = (c: Pick<ContractValues, "paymentType" | "supportCents
 /** T — Resultado = N − R + S. */
 export const result = (c: ContractValues) => netValue(c) - licenseTotal(c) + consulting(c);
 
-/** Quanto o contrato soma na meta mensal: S ÷ 12 (= suporte/mês + treinamento ÷ 12). */
-export const goalContribution = (c: Pick<ContractValues, "paymentType" | "supportCents" | "trainingCents" | "consultingOverrideCents">) =>
-  c.consultingOverrideCents != null ? c.consultingOverrideCents / MONTHS : monthlySupport(c) + monthlyTraining(c);
-
 /** Z — Nº de parcelas. */
 export const installmentsOf = (c: Pick<ContractValues, "installments" | "paymentType">) =>
   c.installments ?? (c.paymentType === "anual" ? 1 : MONTHS);
@@ -159,7 +152,6 @@ export function computeContract(c: ContractValues, today?: Date) {
     daysToExpire: daysToExpire(c, today), // AE
     termStatus: termStatus(c, today), // AD
     financialStatus: financialStatus(c), // AF
-    goalContribution: goalContribution(c),
   };
 }
 
@@ -167,44 +159,11 @@ export type ContractComputed = ReturnType<typeof computeContract>;
 
 /** Soma colunas monetárias de vários contratos (linha de totais da planilha). */
 export function sumComputed(rows: ReadonlyArray<ContractComputed>) {
-  const keys = ["annual", "tax", "net", "claudeAnnual", "iof", "licenseTotal", "consulting", "result", "balanceDue", "goalContribution"] as const;
+  const keys = ["annual", "tax", "net", "claudeAnnual", "iof", "licenseTotal", "consulting", "result", "balanceDue"] as const;
   const out = Object.fromEntries(keys.map((k) => [k, 0])) as Record<(typeof keys)[number], number>;
   for (const r of rows) for (const k of keys) out[k] += r[k];
   return out;
 }
-
-export interface GoalProgress {
-  targetCents: number;
-  achievedCents: number;
-  remainingCents: number;
-  remainingToHalfCents: number;
-  ratio: number;
-  rawRatio: number;
-  exceededCents: number;
-  reached: boolean;
-  halfReached: boolean;
-}
-
-export function goalProgress(targetCents: number, contributions: ReadonlyArray<number>): GoalProgress {
-  const achievedCents = contributions.reduce((s, c) => s + c, 0);
-  const half = targetCents / 2;
-  const rawRatio = targetCents > 0 ? achievedCents / targetCents : 0;
-  return {
-    targetCents,
-    achievedCents,
-    remainingCents: Math.max(0, targetCents - achievedCents),
-    remainingToHalfCents: Math.max(0, half - achievedCents),
-    ratio: Math.min(1, Math.max(0, rawRatio)),
-    rawRatio,
-    exceededCents: Math.max(0, achievedCents - targetCents),
-    reached: targetCents > 0 && achievedCents >= targetCents,
-    halfReached: targetCents > 0 && achievedCents >= half,
-  };
-}
-
-/** Mês em que o contrato conta na meta: assinatura (F) ou, se não houver, início da vigência (G). */
-export const goalMonthOf = (c: { signedAt: string | null; startAt: string | null }) =>
-  (c.signedAt ?? c.startAt)?.slice(0, 7) ?? null;
 
 /**
  * Calculadora de Proposta — Licenças de IA.
@@ -372,6 +331,173 @@ export function licenseProposalSummary(
   const supportMonthlyCents = supportMonthlyFor(totalQuantity, supportOverrideMonthlyCents);
   const supportCents = supportMonthlyCents * months;
   return { clientTotalCents, supportMonthlyCents, supportCents, grandTotalCents: clientTotalCents + supportCents };
+}
+
+// ——— Pro rata (igual à cobrança da Anthropic) ———
+/*
+ * A Anthropic cobra assentos adicionais de forma proporcional (pro rata) até a
+ * próxima fatura, contando o TEMPO EXATO, até o segundo (como o Stripe):
+ *
+ *   fração = (renovação − compra) ÷ (renovação − início do período)
+ *   início do período = renovação − 12 meses (anual) ou − 1 mês (mensal)
+ *   valor  = valor do período cheio × fração, arredondado ao centavo
+ *            (sobre o total, não por assento)
+ *
+ * Caso real (print da Anthropic, 21/12/2026): 5 assentos Standard anuais
+ * × R$ 1.320,00 = R$ 6.600,00; próxima fatura 28/10/2027 → R$ 5.629,86
+ * = 311 dias, 8h21min e 11 a 58 segundos restantes de 365 dias. Nenhum minuto
+ * inteiro reproduz esse valor — por isso, para bater no centavo, há o modo
+ * "igual à Anthropic" (fração = total a pagar hoje ÷ valor cheio na Anthropic).
+ * Só com as datas, a conta por dia inteiro dá R$ 5.623,56 (311 dias).
+ */
+
+/** Data "AAAA-MM-DD" + hora "HH:MM" ou "HH:MM:SS" → segundos desde 1970 (relógio local, sem fuso). */
+export function wallClockSeconds(date: string, time = ""): number | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  const t = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec((time || "00:00").trim());
+  if (!d || !t) return null;
+  const [y, mo, da] = [Number(d[1]), Number(d[2]), Number(d[3])];
+  const [h, mi, se] = [Number(t[1]), Number(t[2]), Number(t[3] ?? 0)];
+  if (mo < 1 || mo > 12 || da < 1 || h > 23 || mi > 59 || se > 59) return null;
+  const ms = Date.UTC(y, mo - 1, da, h, mi, se);
+  const back = new Date(ms);
+  if (back.getUTCDate() !== da || back.getUTCMonth() !== mo - 1) return null; // ex.: 31/02
+  return ms / 1000;
+}
+
+/** "AAAA-MM-DD" menos N meses (dia que não existe vira o último dia do mês: 31/03 − 1 mês = 28/02). */
+export function minusMonths(date: string, months: number): string | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date.trim());
+  if (!d) return null;
+  const total = Number(d[1]) * 12 + (Number(d[2]) - 1) - months;
+  const y = Math.floor(total / 12);
+  const m = total - y * 12; // 0–11
+  const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  const day = Math.min(Number(d[3]), lastDay);
+  return `${String(y).padStart(4, "0")}-${String(m + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+export interface ProRataInput {
+  /** Próxima fatura (renovação) — AAAA-MM-DD. */
+  renewalDate: string;
+  /** Horário da renovação na Anthropic (HH:MM ou HH:MM:SS). Vazio = 00:00. */
+  renewalTime?: string;
+  /** Data da compra — AAAA-MM-DD. */
+  purchaseDate: string;
+  /** Horário da compra (HH:MM ou HH:MM:SS). Vazio = 00:00. */
+  purchaseTime?: string;
+  /** 12 = contrato anual · 1 = mensal. */
+  periodMonths: number;
+}
+
+/**
+ * Fração do período que falta pagar (0 a 1) e os detalhes para mostrar na tela.
+ * null = datas inválidas.
+ */
+export function proRataFraction(input: ProRataInput) {
+  const start = minusMonths(input.renewalDate, input.periodMonths);
+  if (!start) return null;
+  const end = wallClockSeconds(input.renewalDate, input.renewalTime);
+  const begin = wallClockSeconds(start, input.renewalTime);
+  const buy = wallClockSeconds(input.purchaseDate, input.purchaseTime);
+  if (end === null || begin === null || buy === null || end <= begin) return null;
+  const period = end - begin;
+  const remaining = Math.min(Math.max(end - buy, 0), period);
+  return {
+    periodStart: start,
+    periodDays: period / 86_400,
+    remainingSeconds: remaining,
+    remainingDays: Math.floor(remaining / 86_400),
+    remainingHours: Math.floor((remaining % 86_400) / 3600),
+    remainingMins: Math.floor((remaining % 3600) / 60),
+    remainingSecs: remaining % 60,
+    fraction: remaining / period,
+    /** Compra antes do início do período (cobra o período inteiro) ou na/depois da renovação (nada). */
+    outside: buy < begin ? ("antes" as const) : buy >= end ? ("depois" as const) : null,
+  };
+}
+
+/**
+ * Fração igual à da Anthropic, a partir do que ela mostrou na tela: "Total a
+ * pagar hoje" ÷ valor cheio do período (ex.: 5.629,86 ÷ 6.600,00). null = inválido.
+ */
+export function proRataFractionFromQuote(chargedCents: number, fullCents: number): number | null {
+  if (!(fullCents > 0) || !(chargedCents >= 0) || chargedCents > fullCents) return null;
+  return chargedCents / fullCents;
+}
+
+/** Valor proporcional, arredondado ao centavo (sobre o total, não por unidade — igual à Anthropic). */
+export const proRataCents = (fullPeriodCents: number, fraction: number) => Math.round(fullPeriodCents * fraction);
+
+/**
+ * Faixa possível quando os horários não são conhecidos: a diferença entre o
+ * horário da renovação e o da compra fica entre −24h e +24h, então o valor fica
+ * entre "dias inteiros − 1" e "dias inteiros + 1".
+ */
+export function proRataDayRange(fullPeriodCents: number, input: ProRataInput) {
+  const f = proRataFraction({ ...input, renewalTime: "", purchaseTime: "" });
+  if (!f) return null;
+  const perDay = 1 / f.periodDays;
+  return {
+    lowCents: proRataCents(fullPeriodCents, Math.max(0, f.fraction - perDay)),
+    highCents: proRataCents(fullPeriodCents, Math.min(1, f.fraction + perDay)),
+  };
+}
+
+export interface ProRataLicenseLine {
+  name: string;
+  quantity: number;
+  /** Preço por licença/mês no fornecedor (Anthropic: Standard R$ 110, Premium R$ 550), sem IOF. */
+  vendorUnitCents: number;
+  /** Preço por licença/mês ao cliente (já com o nosso lucro). */
+  clientUnitCents: number;
+}
+
+/** Fornecedor da licença pelo nome (Claude = Anthropic, ChatGPT = OpenAI). */
+export function licenseVendor(name: string) {
+  return /^claude/i.test(name.trim()) ? "Anthropic" : /chatgpt|openai/i.test(name) ? "OpenAI" : "Fornecedor";
+}
+
+/**
+ * Resumo da pro rata: o que pagamos ao fornecedor (Anthropic) e o que o cliente
+ * paga (com o nosso lucro), cada linha = quantidade × preço × meses × fração,
+ * arredondado no total da linha (como a Anthropic). O suporte é só do cliente.
+ * Diferença = cliente − fornecedor (antes de impostos e IOF).
+ */
+export function proRataSummary(lines: ReadonlyArray<ProRataLicenseLine>, months: number, fraction: number, supportFullCents = 0) {
+  const rows = lines
+    .filter((l) => l.quantity > 0)
+    .map((l) => {
+      const vendorFullCents = Math.round(l.quantity * l.vendorUnitCents * months);
+      const clientFullCents = Math.round(l.quantity * l.clientUnitCents * months);
+      return {
+        name: l.name,
+        vendor: licenseVendor(l.name),
+        quantity: l.quantity,
+        vendorUnitCents: l.vendorUnitCents,
+        clientUnitCents: l.clientUnitCents,
+        vendorFullCents,
+        clientFullCents,
+        vendorCents: proRataCents(vendorFullCents, fraction),
+        clientCents: proRataCents(clientFullCents, fraction),
+      };
+    });
+  const sum = (k: "vendorFullCents" | "clientFullCents" | "vendorCents" | "clientCents") => rows.reduce((s, r) => s + r[k], 0);
+  const supportCents = proRataCents(supportFullCents, fraction);
+  const vendorCents = sum("vendorCents");
+  const clientLicensesCents = sum("clientCents");
+  const clientCents = clientLicensesCents + supportCents;
+  const vendors = [...new Set(rows.map((r) => r.vendor))];
+  return {
+    rows,
+    vendors,
+    vendorFullCents: sum("vendorFullCents"),
+    vendorCents,
+    clientLicensesCents,
+    supportCents,
+    clientCents,
+    differenceCents: clientCents - vendorCents,
+  };
 }
 
 // ——— Omnis (proposta "Omnis: a IA que trabalha na operação") ———

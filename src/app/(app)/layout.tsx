@@ -14,7 +14,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
     <div className="flex min-h-svh flex-col lg:flex-row">
       <aside className="sticky top-0 z-30 flex shrink-0 flex-col border-b border-white/[0.06] bg-abyss-deep/90 backdrop-blur-xl lg:h-svh lg:w-60 lg:border-r lg:border-b-0">
         <div className="flex h-16 items-center justify-between gap-4 px-5 lg:h-20">
-          <Link href="/" className="flex items-center" aria-label="Início">
+          <Link href="/clientes" className="flex items-center" aria-label="Início">
             <Image src="/brand/logo-dark-bg.svg" alt="DataGroup" width={132} height={22} priority className="h-[22px] w-auto" />
           </Link>
           <Link

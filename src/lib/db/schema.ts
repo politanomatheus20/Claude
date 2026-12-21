@@ -194,7 +194,10 @@ export const invoices = sqliteTable(
   (t) => [index("invoices_client_idx").on(t.clientId)],
 );
 
-/** Meta mensal. month = YYYY-MM. */
+/**
+ * Meta mensal. month = YYYY-MM. A funcionalidade de metas foi removida das telas
+ * (2026-12-21); a tabela fica para não perder os dados já cadastrados.
+ */
 export const goals = sqliteTable("goals", {
   month: text("month").primaryKey(),
   targetCents: integer("target_cents").notNull(),

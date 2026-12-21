@@ -115,7 +115,7 @@ function AddContractDialogInner({ clientId, kind, variant, open, setOpen }: { cl
         title={isUpdate ? "Registrar atualização" : "Novo contrato"}
         description={
           isUpdate
-            ? "Como na seção ATUALIZAÇÃO da planilha: licenças adicionais com cálculo próprio. Conta na meta pela data de início."
+            ? "Como na seção ATUALIZAÇÃO da planilha: licenças adicionais com cálculo próprio."
             : "Um contrato separado para o mesmo cliente."
         }
         className="max-w-5xl"
@@ -316,7 +316,7 @@ export function DeleteContractButton({ contractId }: { contractId: string }) {
   return (
     <ConfirmDelete
       title="Excluir contrato?"
-      description="Remove o contrato e o histórico de versões. Totais, resultado e meta serão recalculados."
+      description="Remove o contrato e o histórico de versões. Totais e resultado serão recalculados."
       onConfirm={async () => {
         await deleteContract(contractId);
         toast.success("Contrato excluído.");
@@ -334,7 +334,7 @@ export function DeleteClientButton({ clientId, name }: { clientId: string; name:
   return (
     <ConfirmDelete
       title={`Excluir ${name}?`}
-      description="Remove o cliente, todos os contratos, invoices e anexos. A meta será recalculada. Não dá para desfazer."
+      description="Remove o cliente, todos os contratos, invoices e anexos. Não dá para desfazer."
       onConfirm={() => deleteClient(clientId)}
       trigger={
         <button type="button" className="inline-flex items-center gap-1.5 text-xs text-mist/40 transition hover:text-danger">

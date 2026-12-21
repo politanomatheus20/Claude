@@ -12,7 +12,7 @@ export function NewClientToast() {
 
   useEffect(() => {
     if (params.get("novo") === "1") {
-      toast.success("Cliente registrado. A meta do mês já foi atualizada.");
+      toast.success("Cliente registrado.");
       router.replace(pathname, { scroll: false });
     }
   }, [params, router, pathname]);

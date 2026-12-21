@@ -170,11 +170,6 @@ export const invoiceSchema = z.object({
   contractId: optionalText,
 });
 
-export const goalSchema = z.object({
-  month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mês inválido"),
-  target: money("O valor da meta"),
-});
-
 export type FieldErrors = Record<string, string[] | undefined>;
 
 export interface ActionState {

@@ -6,7 +6,7 @@ import { Stat } from "@/components/page-header";
 import { Badge, Card, CardHeader } from "@/components/ui/card";
 import { IOF_RATE, NF_TAX_RATE } from "@/lib/calc";
 import { getClient, type ContractRow } from "@/lib/data";
-import { date, dateTime, fileSize, money, monthTitle, percent } from "@/lib/format";
+import { date, dateTime, fileSize, money, percent } from "@/lib/format";
 import { billingLabel, financialLabel, licenseLabel, sectorLabel, termLabel } from "@/lib/labels";
 import { cn } from "@/lib/utils";
 import {
@@ -62,7 +62,7 @@ export default async function ClientPage({ params }: PageProps<"/clientes/[id]">
         </div>
       </div>
 
-      <Card className="grid animate-fade-up grid-cols-2 max-lg:[&>*]:border-white/[0.06] max-lg:[&>*:nth-child(-n+4)]:border-b lg:grid-cols-6 lg:divide-x lg:divide-white/[0.06]">
+      <Card className="grid animate-fade-up grid-cols-2 max-lg:[&>*]:border-white/[0.06] max-lg:[&>*:nth-child(-n+4)]:border-b lg:grid-cols-5 lg:divide-x lg:divide-white/[0.06]">
         <Stat label="Valor anual (L)" value={money(totals.annual)} />
         <Stat label="Total licença (R)" value={money(totals.licenseTotal)} />
         <Stat label="Consultoria (S)" value={money(totals.consulting)} />
@@ -72,7 +72,6 @@ export default async function ClientPage({ params }: PageProps<"/clientes/[id]">
           hint={`Margem ${percent(totals.annual > 0 ? totals.result / totals.annual : null)}`}
           tone={totals.result > 0 ? "positive" : totals.result < 0 ? "negative" : undefined}
         />
-        <Stat label="Soma na meta / mês" value={<span className="text-jelly-teal">{money(totals.goalContribution)}</span>} />
         <Stat label="Saldo a receber (AC)" value={money(totals.balanceDue)} />
       </Card>
 
@@ -228,7 +227,6 @@ function label(c: ContractRow) {
 function ContractCard({ c, delay }: { c: ContractRow; delay: number }) {
   const r = c.calc;
   const term = termLabel[r.termStatus];
-  const goalMonth = (c.signedAt ?? c.startAt)?.slice(0, 7);
 
   return (
     <Card className="animate-fade-up" style={{ animationDelay: `${delay}ms` }}>
@@ -278,28 +276,14 @@ function ContractCard({ c, delay }: { c: ContractRow; delay: number }) {
           </div>
         </dl>
 
-        {/* Vigência + meta */}
+        {/* Vigência */}
         <dl className="grid content-start gap-2 px-5 py-4 text-[13px]">
-          <Block>Vigência e meta</Block>
+          <Block>Vigência</Block>
           <Line col="F" label="Assinatura" value={c.signedAt ? date(c.signedAt) : "—"} />
           <Line col="G" label="Início" value={c.startAt ? date(c.startAt) : "—"} />
           <Line col="H" label="Fim" value={c.endAt ? date(c.endAt) : "—"} />
           <Line col="AE" label="Dias até vencer" value={r.daysToExpire === null ? "—" : String(r.daysToExpire)} />
           <Line col="J" label="Mensal 2027" value={c.proposal2027MonthlyCents !== null ? money(c.proposal2027MonthlyCents) : "—"} />
-          <div className="my-1 h-px bg-white/[0.06]" />
-          <Line label={c.paymentType === "anual" ? "Suporte ÷ 12" : "Suporte mensal"} value={money(c.paymentType === "anual" ? c.supportCents / 12 : c.supportCents)} muted />
-          <Line label="Treinamento ÷ 12" value={c.trainingCents ? money(c.trainingCents / 12) : "—"} muted />
-          <Line label="Soma na meta / mês" value={money(r.goalContribution)} strong />
-          {goalMonth ? (
-            <p className="text-right text-[11px] text-mist/40">
-              conta em{" "}
-              <Link href={`/?mes=${goalMonth}`} className="text-mist/60 underline decoration-white/20 underline-offset-2 hover:text-jelly-teal">
-                {monthTitle(goalMonth)}
-              </Link>
-            </p>
-          ) : (
-            <p className="text-right text-[11px] text-warn">Sem data: não entra em nenhuma meta</p>
-          )}
         </dl>
 
         {/* Financeiro + status */}

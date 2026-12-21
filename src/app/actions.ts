@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireUser } from "@/lib/auth/dal";
 import { db } from "@/lib/db";
-import { clients, contractVersions, contracts, files, goals, invoices, type Client, type Contract, type ContractKind } from "@/lib/db/schema";
+import { clients, contractVersions, contracts, files, invoices, type Client, type Contract, type ContractKind } from "@/lib/db/schema";
 import { applySheetEdit, isSheetField, parseSheetValue, SHEET_FIELDS } from "@/lib/sheet-edit";
 import { money } from "@/lib/format";
 import { deleteStoredFile, saveFile, validateUpload } from "@/lib/storage";
@@ -13,7 +13,6 @@ import {
   clientSchema,
   contractSchema,
   formValues,
-  goalSchema,
   invoiceSchema,
   mergeErrors,
   reasonSchema,
@@ -87,7 +86,7 @@ async function patchContract(
 }
 
 function revalidateAll(clientId?: string) {
-  for (const p of ["/", "/clientes", "/planilha", "/metas"]) revalidatePath(p);
+  for (const p of ["/clientes", "/planilha"]) revalidatePath(p);
   if (clientId) revalidatePath(`/clientes/${clientId}`);
 }
 
@@ -316,15 +315,3 @@ export async function updateSheetCell(contractId: string, field: string, raw: st
   return { ok: true, contract: fresh!, client: freshClient! };
 }
 
-export async function saveGoal(_: ActionState, fd: FormData): Promise<ActionState> {
-  const user = await requireUser();
-  const parsed = goalSchema.safeParse(Object.fromEntries(fd));
-  if (!parsed.success) return invalid(fd, mergeErrors(parsed));
-  const now = new Date().toISOString();
-  await db
-    .insert(goals)
-    .values({ month: parsed.data.month, targetCents: parsed.data.target, updatedBy: user.id, updatedAt: now })
-    .onConflictDoUpdate({ target: goals.month, set: { targetCents: parsed.data.target, updatedBy: user.id, updatedAt: now } });
-  revalidateAll();
-  return { ok: true, message: "Meta salva." };
-}

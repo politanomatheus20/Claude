@@ -2,15 +2,13 @@
 
 import Link, { useLinkStatus } from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Bot, Calculator, Gauge, Loader2, Sheet, Target, Users } from "lucide-react";
+import { Bot, Calculator, Loader2, Sheet, Users } from "lucide-react";
 import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 
 const items = [
-  { href: "/", label: "Painel", icon: Gauge, match: (p: string) => p === "/" },
   { href: "/clientes", label: "Clientes", icon: Users, match: (p: string) => p.startsWith("/clientes") },
   { href: "/planilha", label: "Planilha", icon: Sheet, match: (p: string) => p.startsWith("/planilha") },
-  { href: "/metas", label: "Metas", icon: Target, match: (p: string) => p.startsWith("/metas") },
   { href: "/calculadora", label: "Calculadora", icon: Calculator, match: (p: string) => p.startsWith("/calculadora") },
   { href: "/omnis", label: "Omnis", icon: Bot, match: (p: string) => p.startsWith("/omnis") },
 ] as const;

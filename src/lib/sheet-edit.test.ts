@@ -53,7 +53,6 @@ describe("edição na planilha", () => {
     assert.equal(c.consultingOverrideCents, 1_000_00);
     assert.equal(c.supportCents, 300_00); // suporte não muda
     assert.equal(computeContract(c).consulting, 1_000_00);
-    assert.ok(Math.abs(computeContract(c).goalContribution - 1_000_00 / 12) < 1e-9);
   });
 
   it("S igual à fórmula (ou vazio) volta à fórmula", () => {

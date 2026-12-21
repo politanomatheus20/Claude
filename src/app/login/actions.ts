@@ -53,7 +53,7 @@ export async function login(_: LoginState, formData: FormData): Promise<LoginSta
     return { error: describeServerError(err), email };
   }
 
-  redirect("/");
+  redirect("/clientes");
 }
 
 export async function logout() {

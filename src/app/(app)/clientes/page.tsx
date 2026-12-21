@@ -18,7 +18,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clientes
   const query = typeof q === "string" ? q : "";
   const rows = await listClients(query);
 
-  const sum = (k: "annual" | "licenseTotal" | "consulting" | "result" | "goalContribution" | "balanceDue") => rows.reduce((s, r) => s + r.totals[k], 0);
+  const sum = (k: "annual" | "licenseTotal" | "consulting" | "result" | "balanceDue") => rows.reduce((s, r) => s + r.totals[k], 0);
   const totalAnnual = sum("annual");
   const totalResult = sum("result");
 
@@ -39,8 +39,7 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clientes
           ) : null}
         </form>
         <p className="tabular hidden text-xs text-mist/45 md:block">
-          Resultado <b className={totalResult < 0 ? "text-danger" : "text-jelly-teal"}>{money(totalResult)}</b> · na meta/mês{" "}
-          <b className="text-mist/80">{money(sum("goalContribution"))}</b>
+          Resultado <b className={totalResult < 0 ? "text-danger" : "text-jelly-teal"}>{money(totalResult)}</b>
         </p>
         <Button asChild variant="primary" size="sm" className="ml-auto h-9">
           <Link href="/clientes/novo">
@@ -64,7 +63,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clientes
                 <th className={cn(th, "text-right")}>Valor anual</th>
                 <th className={cn(th, "text-right")}>Total licença</th>
                 <th className={cn(th, "text-right")}>Resultado</th>
-                <th className={cn(th, "text-right")}>Na meta/mês</th>
                 <th className={cn(th, "text-right")}>Saldo a receber</th>
                 <th className={th}>Vigência</th>
                 <th className={cn(th, "pr-4")} title="Faturamento e licenças">Status</th>
@@ -101,7 +99,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clientes
                         {money(totals.result)}
                       </span>
                     </td>
-                    <td className={cn(td, "tabular text-right font-medium group-hover:bg-white/[0.025]")}>{totals.goalContribution ? money(totals.goalContribution) : "—"}</td>
                     <td className={cn(td, "tabular text-right text-mist/75 group-hover:bg-white/[0.025]")}>{money(totals.balanceDue)}</td>
                     <td className={cn(td, "group-hover:bg-white/[0.025]")}>
                       {main ? (
@@ -133,7 +130,6 @@ export default async function ClientsPage({ searchParams }: PageProps<"/clientes
                 <td className="border-t border-white/[0.12] px-2 py-2.5">{money(totalAnnual)}</td>
                 <td className="border-t border-white/[0.12] px-2 py-2.5">{money(sum("licenseTotal"))}</td>
                 <td className={cn("border-t border-white/[0.12] px-2 py-2.5", totalResult < 0 ? "text-danger" : "text-jelly-teal")}>{money(totalResult)}</td>
-                <td className="border-t border-white/[0.12] px-2 py-2.5">{money(sum("goalContribution"))}</td>
                 <td className="border-t border-white/[0.12] px-2 py-2.5">{money(sum("balanceDue"))}</td>
                 <td colSpan={2} className="border-t border-white/[0.12]" />
               </tr>

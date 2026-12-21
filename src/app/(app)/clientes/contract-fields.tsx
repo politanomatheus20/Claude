@@ -145,7 +145,7 @@ export function ContractFields({
             </fieldset>
           </div>
           <div className="grid gap-4 sm:grid-cols-3">
-            {text("signedAt", "Data da assinatura", { type: "date", hint: "Define o mês da meta" })}
+            {text("signedAt", "Data da assinatura", { type: "date" })}
             {text("startAt", "Início da vigência", { type: "date" })}
             <Field label="Fim da vigência" htmlFor="f-endAt" error={errors?.endAt} hint={r.daysToExpire !== null ? `${r.daysToExpire} dias até vencer` : undefined}>
               <Input id="f-endAt" name="endAt" type="date" value={endAt} onChange={(e) => setEndAt(e.target.value)} aria-invalid={Boolean(errors?.endAt)} />
@@ -176,9 +176,7 @@ export function ContractFields({
 
         <Section title="Consultoria" cols="S">
           <div className="grid gap-4 sm:grid-cols-2">
-            {money2("support", `Suporte (${periodo})`, {
-              hint: paymentType === "mensal" ? "Entra na meta direto" : "Entra na meta ÷ 12",
-            })}
+            {money2("support", `Suporte (${periodo})`)}
             <div className="flex flex-col gap-1.5">
               <label className="flex h-[22px] cursor-pointer items-center justify-between gap-3 text-[13px] font-medium text-mist/80">
                 Treinamento para liderança
@@ -196,7 +194,6 @@ export function ContractFields({
                 value={m.training}
                 onChange={(e) => setM((s) => ({ ...s, training: e.target.value }))}
               />
-              <p className="text-xs text-mist/40">Entra na meta ÷ 12</p>
             </div>
           </div>
         </Section>
@@ -278,7 +275,6 @@ export function ContractFields({
           </div>
           <p className="text-right text-[11px] text-mist/40">Margem {percent(r.margin)}</p>
           <Divider />
-          <Row label="Soma na meta / mês" value={money(r.goalContribution)} strong />
           <Row col="AA" label={`${r.installments}× parcela`} value={money(r.installmentValue)} muted />
           <Row col="AC" label="Saldo a receber" value={money(r.balanceDue)} muted />
         </dl>

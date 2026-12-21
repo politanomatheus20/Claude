@@ -1,11 +1,10 @@
 import "server-only";
 import { cache } from "react";
 import { asc, desc, eq } from "drizzle-orm";
-import { addMonths, format, parse } from "date-fns";
 import { requireUser } from "./auth/dal";
-import { computeContract, goalMonthOf, goalProgress, sumComputed, type ContractValues } from "./calc";
+import { computeContract, sumComputed, type ContractValues } from "./calc";
 import { db } from "./db";
-import { clients, contractVersions, contracts, files, goals, invoices, users, type Client, type Contract } from "./db/schema";
+import { clients, contractVersions, contracts, files, invoices, users, type Client, type Contract } from "./db/schema";
 
 /**
  * Consultas de leitura. Todas exigem usuário autenticado.
@@ -29,40 +28,6 @@ export async function listContracts() {
 
 /** Contrato principal antes das atualizações (como na planilha). */
 const byKind = (a: Contract, b: Contract) => (a.kind === b.kind ? 0 : a.kind === "principal" ? -1 : 1);
-
-export async function getDashboard(month: string) {
-  // Contratos e metas em paralelo (uma ida ao banco em vez de três em sequência).
-  const [all, goalRows] = await Promise.all([listContracts(), db.select().from(goals)]);
-  const goal = goalRows.find((g) => g.month === month);
-
-  const ofMonth = all.filter((c) => goalMonthOf(c) === month);
-  const progress = goalProgress(goal?.targetCents ?? 0, ofMonth.map((c) => c.calc.goalContribution));
-
-  const months = Array.from({ length: 6 }, (_, i) => format(addMonths(parse(month, "yyyy-MM", new Date()), i - 5), "yyyy-MM"));
-  const goalMap = new Map(goalRows.map((g) => [g.month, g.targetCents]));
-  const history = months.map((m) => ({
-    month: m,
-    achievedCents: all.filter((c) => goalMonthOf(c) === m).reduce((s, c) => s + c.calc.goalContribution, 0),
-    targetCents: goalMap.get(m) ?? 0,
-  }));
-
-  const expiring = all
-    .filter((c) => c.calc.termStatus === "a_vencer" || c.calc.termStatus === "vencido")
-    .sort((a, b) => (a.calc.daysToExpire ?? 0) - (b.calc.daysToExpire ?? 0));
-  const pending = all.filter((c) => c.billingStatus !== "ok" || c.licenseStatus !== "ok");
-
-  return {
-    month,
-    goal: goal ?? null,
-    progress,
-    ofMonth,
-    monthTotals: sumComputed(ofMonth.map((c) => c.calc)),
-    portfolio: { ...sumComputed(all.map((c) => c.calc)), contracts: all.length },
-    history,
-    expiring,
-    pending,
-  };
-}
 
 export async function listClients(query?: string) {
   await requireUser();
@@ -125,15 +90,6 @@ export const getClient = cache(async (id: string) => {
     files: clientFiles,
   };
 });
-
-export async function listGoals() {
-  await requireUser();
-  const [goalRows, all] = await Promise.all([db.select().from(goals).orderBy(desc(goals.month)), listContracts()]);
-  return goalRows.map((g) => {
-    const achieved = all.filter((c) => goalMonthOf(c) === g.month).reduce((s, c) => s + c.calc.goalContribution, 0);
-    return { ...g, progress: goalProgress(g.targetCents, [achieved]) };
-  });
-}
 
 export async function getFile(id: string) {
   await requireUser();

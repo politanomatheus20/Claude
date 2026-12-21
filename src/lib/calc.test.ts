@@ -5,9 +5,7 @@ import {
   computeContract,
   computeLicenseRow,
   DEFAULT_FX_RATE_CENTS,
-  goalContribution,
-  goalMonthOf,
-  goalProgress,
+  consulting,
   licenseProposalSummary,
   MONTHLY_LICENSE_REFERENCE,
   OMNIS_DEFAULT_TIERS,
@@ -25,6 +23,14 @@ import {
   sumLicenseRows,
   supportFeeFor,
   supportMonthlyFor,
+  minusMonths,
+  proRataCents,
+  proRataDayRange,
+  proRataFraction,
+  wallClockSeconds,
+  proRataFractionFromQuote,
+  proRataSummary,
+  licenseVendor,
   type ContractValues,
   type LicenseCalcRowInput,
   type LicenseReference,
@@ -66,7 +72,6 @@ describe("linha padrão (L = K×12, P = O×12)", () => {
   it("R = P + Q", () => close(c.licenseTotal, 9_936_00));
   it("S = suporte mensal × 12", () => close(c.consulting, 3_600_00));
   it("T = N − R + S", () => close(c.result, 10_560_00 - 9_936_00 + 3_600_00));
-  it("meta = S ÷ 12", () => close(c.goalContribution, 300_00));
 });
 
 describe("valores digitados na planilha substituem a fórmula", () => {
@@ -99,26 +104,20 @@ describe("valores digitados na planilha substituem a fórmula", () => {
   });
 });
 
-describe("consultoria e meta", () => {
-  it("anual: suporte informado no ano ÷ 12", () => {
+describe("consultoria (S)", () => {
+  it("anual: suporte informado no ano entra inteiro", () => {
     const c = { paymentType: "anual" as const, supportCents: 12_000_00, trainingCents: 0 };
-    close(goalContribution(c), 1_000_00);
+    close(consulting(c), 12_000_00);
   });
 
-  it("treinamento ÷ 12 soma na meta", () => {
+  it("treinamento soma na consultoria", () => {
     const c = { paymentType: "mensal" as const, supportCents: 0, trainingCents: 6_000_00 };
-    close(goalContribution(c), 500_00);
+    close(consulting(c), 6_000_00);
   });
 
-  it("licenças não entram na meta", () => {
+  it("licenças não entram na consultoria", () => {
     const c = computeContract({ ...base, licensesMonthlyCents: 99_999_00 });
-    close(c.goalContribution, 0);
-  });
-
-  it("mês da meta: assinatura, senão início da vigência", () => {
-    assert.equal(goalMonthOf({ signedAt: "2026-10-05", startAt: "2026-11-01" }), "2026-10");
-    assert.equal(goalMonthOf({ signedAt: null, startAt: "2026-11-09" }), "2026-11");
-    assert.equal(goalMonthOf({ signedAt: null, startAt: null }), null);
+    close(c.consulting, 0);
   });
 });
 
@@ -149,23 +148,6 @@ describe("financeiro e vigência", () => {
     assert.equal(computeContract({ ...base, endAt: "2026-11-01" }, today).termStatus, "vencido");
     assert.equal(computeContract(base, today).termStatus, "sem_data");
   });
-});
-
-describe("barra de progresso", () => {
-  it("metade e fim", () => {
-    const p = goalProgress(10_000_00, [2_000_00, 1_000_00]);
-    assert.equal(p.remainingToHalfCents, 2_000_00);
-    assert.equal(p.remainingCents, 7_000_00);
-    assert.equal(p.ratio, 0.3);
-  });
-
-  it("limita em 100% e informa excedente", () => {
-    const p = goalProgress(1_000_00, [1_500_00]);
-    assert.equal(p.ratio, 1);
-    assert.equal(p.exceededCents, 500_00);
-  });
-
-  it("meta zero não divide por zero", () => assert.equal(goalProgress(0, [100]).ratio, 0));
 });
 
 /** Linha com os valores padrão da planilha (C, D, E fixos) + quantidade e valor unitário. */
@@ -374,12 +356,9 @@ describe("leitura de números digitados", () => {
 });
 
 describe("datas no horário de Brasília", () => {
-  it("today() e currentMonth() no formato certo", async () => {
-    const { today, currentMonth, isValidMonth } = await import("./format");
+  it("today() no formato certo", async () => {
+    const { today } = await import("./format");
     assert.match(today(), /^\d{4}-\d{2}-\d{2}$/);
-    assert.equal(currentMonth(), today().slice(0, 7));
-    assert.equal(isValidMonth("2026-13"), false);
-    assert.equal(isValidMonth("2026-12"), true);
   });
 });
 
@@ -518,5 +497,138 @@ describe("Omnis — proposta (números da proposta de referência)", () => {
     assert.equal(e.packCents, 3_500_00);
     assert.equal(Math.round(e.perUserCents / 10) * 10, 11_70);
     assert.equal(omnisExtraExample(0).perUserCents, 0);
+  });
+});
+
+describe("pro rata (igual à cobrança da Anthropic)", () => {
+  // Print real da Anthropic (21/12/2026): 70 → 75 assentos Standard anuais, R$ 1.320,00/assento,
+  // próxima fatura 28/10/2027, "Total a pagar hoje" R$ 5.629,86.
+  const real = { renewalDate: "2027-10-28", purchaseDate: "2026-12-21", periodMonths: 12 };
+  const full = 5 * 1_320_00;
+
+  it("caso real: R$ 6.600,00 → R$ 5.629,86 com 311 dias, 8h21min e 11–58s restantes", () => {
+    assert.equal(full, 6_600_00);
+    const f = proRataFraction({ ...real, purchaseTime: "09:00:00", renewalTime: "17:21:30" })!;
+    assert.equal(f.periodStart, "2026-10-28");
+    assert.equal(f.periodDays, 365);
+    assert.equal(f.remainingDays, 311);
+    assert.equal(f.remainingHours, 8);
+    assert.equal(f.remainingMins, 21);
+    assert.equal(f.remainingSecs, 30);
+    assert.equal(proRataCents(full, f.fraction), 5_629_86);
+    // limites: 8h21min11s e 8h21min58s também dão 5.629,86; 10s e 59s não
+    const at = (renewalTime: string) => proRataCents(full, proRataFraction({ ...real, purchaseTime: "09:00:00", renewalTime })!.fraction);
+    assert.equal(at("17:21:11"), 5_629_86);
+    assert.equal(at("17:21:58"), 5_629_86);
+    assert.notEqual(at("17:21:10"), 5_629_86);
+    assert.notEqual(at("17:21:59"), 5_629_86);
+    // nenhum minuto inteiro reproduz o valor (a Anthropic conta segundos)
+    assert.notEqual(at("17:21"), 5_629_86);
+    assert.notEqual(at("17:22"), 5_629_86);
+  });
+
+  it("modo 'igual à Anthropic': fração do print aplicada a qualquer preço", () => {
+    const f = proRataFractionFromQuote(5_629_86, 6_600_00)!;
+    assert.equal(proRataCents(6_600_00, f), 5_629_86); // mesmo preço → exato
+    // preço do cliente diferente (ex.: R$ 171,00/mês × 12 × 5 = R$ 10.260,00)
+    assert.equal(proRataCents(10_260_00, f), Math.round(10_260_00 * 5_629_86 / 6_600_00));
+    assert.equal(proRataFractionFromQuote(1, 0), null);
+    assert.equal(proRataFractionFromQuote(7_000_00, 6_600_00), null);
+    assert.equal(proRataFractionFromQuote(0, 6_600_00), 0);
+  });
+
+  it("caso real sem horário: 311 dias = R$ 5.623,56, e a faixa contém o valor da Anthropic", () => {
+    const f = proRataFraction(real)!;
+    assert.equal(f.remainingDays, 311);
+    assert.equal(proRataCents(full, f.fraction), 5_623_56);
+    const r = proRataDayRange(full, real)!;
+    assert.equal(r.lowCents, 5_605_48); // 310 dias
+    assert.equal(r.highCents, 5_641_64); // 312 dias
+    assert.ok(r.lowCents <= 5_629_86 && 5_629_86 <= r.highCents);
+  });
+
+  it("arredonda o total (não por assento), como a Anthropic", () => {
+    const f = proRataFraction({ ...real, purchaseTime: "09:00:00", renewalTime: "17:21:30" })!;
+    const porAssento = Math.round(1_320_00 * f.fraction) * 5;
+    assert.equal(porAssento, 5_629_85); // por assento daria 1 centavo a menos
+    assert.equal(proRataCents(full, f.fraction), 5_629_86);
+  });
+
+  it("período mensal: renovação − 1 mês; ano bissexto tem 366 dias", () => {
+    const m = proRataFraction({ renewalDate: "2027-01-28", purchaseDate: "2027-01-13", periodMonths: 1 })!;
+    assert.equal(m.periodStart, "2026-12-28");
+    assert.equal(m.periodDays, 31);
+    assert.equal(m.remainingDays, 15);
+    assert.equal(proRataCents(110_00, m.fraction), Math.round(110_00 * 15 / 31));
+    const b = proRataFraction({ renewalDate: "2028-03-01", purchaseDate: "2027-03-01", periodMonths: 12 })!;
+    assert.equal(b.periodDays, 366);
+    assert.equal(b.fraction, 1);
+  });
+
+  it("limites: compra antes do período cobra tudo; na renovação ou depois, nada", () => {
+    const antes = proRataFraction({ ...real, purchaseDate: "2026-10-01" })!;
+    assert.equal(antes.fraction, 1);
+    assert.equal(antes.outside, "antes");
+    const no = proRataFraction({ ...real, purchaseDate: "2027-10-28" })!;
+    assert.equal(no.fraction, 0);
+    assert.equal(no.outside, "depois");
+    const depois = proRataFraction({ ...real, purchaseDate: "2027-11-30" })!;
+    assert.equal(depois.fraction, 0);
+    assert.equal(proRataFraction({ ...real, purchaseDate: "2027-10-27", purchaseTime: "23:59" })!.outside, null);
+  });
+
+  it("datas e horários inválidos", () => {
+    assert.equal(proRataFraction({ ...real, renewalDate: "" }), null);
+    assert.equal(proRataFraction({ ...real, purchaseDate: "2027-02-31" }), null);
+    assert.equal(proRataFraction({ ...real, purchaseTime: "25:00" }), null);
+    assert.equal(wallClockSeconds("2026-12-21", ""), wallClockSeconds("2026-12-21", "00:00"));
+    assert.equal(wallClockSeconds("2026-12-21", "10:00:60"), null);
+    assert.equal(wallClockSeconds("2026-12-21", "10:00:05")! - wallClockSeconds("2026-12-21", "10:00")!, 5);
+  });
+
+  it("subtrair meses respeita o fim do mês", () => {
+    assert.equal(minusMonths("2027-03-31", 1), "2027-02-28");
+    assert.equal(minusMonths("2028-03-31", 1), "2028-02-29");
+    assert.equal(minusMonths("2027-01-15", 1), "2026-12-15");
+    assert.equal(minusMonths("2027-10-28", 12), "2026-10-28");
+    assert.equal(minusMonths("2028-02-29", 12), "2027-02-28");
+  });
+});
+
+describe("pro rata — Anthropic (nós pagamos) × cliente (com lucro)", () => {
+  const real = { renewalDate: "2027-10-28", purchaseDate: "2026-12-21", periodMonths: 12 };
+  const f = proRataFraction({ ...real, purchaseTime: "09:00:00", renewalTime: "17:21:30" })!.fraction;
+  const lines = [
+    { name: "Claude Team Standard", quantity: 5, vendorUnitCents: 110_00, clientUnitCents: 136_00 },
+    { name: "Claude Team Premium", quantity: 0, vendorUnitCents: 550_00, clientUnitCents: 689_00 },
+    { name: "ChatGPT Business", quantity: 0, vendorUnitCents: 100_00, clientUnitCents: 168_00 },
+  ];
+
+  it("caso real: 5 Standard a R$ 110 → Anthropic R$ 6.600 no ano e R$ 5.629,86 hoje", () => {
+    const s = proRataSummary(lines, 12, f, 0);
+    assert.equal(s.rows.length, 1);
+    assert.equal(s.vendorFullCents, 6_600_00);
+    assert.equal(s.vendorCents, 5_629_86);
+    // cliente: 5 × 136 × 12 = 8.160,00 × f
+    assert.equal(s.rows[0].clientFullCents, 8_160_00);
+    assert.equal(s.clientCents, Math.round(8_160_00 * f));
+    assert.equal(s.differenceCents, s.clientCents - 5_629_86);
+    assert.deepEqual(s.vendors, ["Anthropic"]);
+  });
+
+  it("Premium a R$ 550 e suporte só do lado do cliente", () => {
+    const s = proRataSummary([{ ...lines[1], quantity: 2 }], 12, 0.5, 490_00 * 12);
+    assert.equal(s.vendorFullCents, 13_200_00);
+    assert.equal(s.vendorCents, 6_600_00);
+    assert.equal(s.clientLicensesCents, 8_268_00);
+    assert.equal(s.supportCents, 2_940_00);
+    assert.equal(s.clientCents, 11_208_00);
+    assert.equal(s.differenceCents, 11_208_00 - 6_600_00);
+  });
+
+  it("fornecedor pelo nome da licença", () => {
+    assert.equal(licenseVendor("Claude Team Standard"), "Anthropic");
+    assert.equal(licenseVendor("ChatGPT Business"), "OpenAI");
+    assert.equal(licenseVendor("Outra"), "Fornecedor");
   });
 });

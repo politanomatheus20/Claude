@@ -1,6 +1,6 @@
-# Metas Claude · DataGroup
+# Claude · DataGroup
 
-Sistema interno que substitui a planilha de controle de clientes fechados da operação Claude: registra a proposta de cada cliente, invoices, custo e resultado, e acompanha a **meta mensal** com uma barra de progresso.
+Sistema interno que substitui a planilha de controle de clientes fechados da operação Claude: registra a proposta de cada cliente, invoices, custo e resultado, e monta propostas (Calculadora e Omnis). Ao entrar, o sistema abre em **Clientes**.
 
 > **Status:** 🟢 v0.2 — cálculos idênticos à planilha **CLAUDE DATAGROUP 2026** (289 valores conferidos, 0 divergências).
 
@@ -11,14 +11,12 @@ Sistema interno que substitui a planilha de controle de clientes fechados da ope
 | Área | O que faz |
 |---|---|
 | **Login** | Apenas o e-mail. Só entra quem tem `@datagroup.global`. Depois do primeiro acesso a sessão dura **1 ano** (login automático). |
-| **Painel** | Barra de progresso da meta do mês (quanto falta na **metade** e no **fim**), fechamentos do mês, valor anual / custo / consultoria / resultado, carteira total, últimos 6 meses e alertas de vigência e pendências. |
-| **Planilha** | Todas as colunas **A → AJ** em **tela inteira** (com modo *Tela cheia*), **editáveis como no Excel/Sheets**: duplo clique, Enter ou digitar para editar; Enter/Tab salva; setas navegam; Delete limpa e volta à fórmula. Cada alteração **recalcula na hora** (N, T, AC, totais, meta) e é salva automaticamente, com registro no histórico do contrato. Colunas calculadas (N, T, AC, AD, AE, AF) não são editáveis. Seção **Atualização**, filtros e exportação CSV. Valores digitados à mão aparecem em amarelo. |
-| **Clientes** | Lista em **tela inteira** (cabeçalho e total fixos): assinatura, modalidade, quantidade, valor anual, total licença, resultado (margem no tooltip), soma na meta, saldo a receber, vigência em dias e status de faturamento/licenças. Cadastro com prévia do cálculo ao vivo; cada cliente pode ter vários contratos e **atualizações** (aditivos de licenças). |
+| **Planilha** | Todas as colunas **A → AJ** em **tela inteira** (com modo *Tela cheia*), **editáveis como no Excel/Sheets**: duplo clique, Enter ou digitar para editar; Enter/Tab salva; setas navegam; Delete limpa e volta à fórmula. Cada alteração **recalcula na hora** (N, T, AC, totais) e é salva automaticamente, com registro no histórico do contrato. Colunas calculadas (N, T, AC, AD, AE, AF) não são editáveis. Seção **Atualização**, filtros e exportação CSV. Valores digitados à mão aparecem em amarelo. |
+| **Clientes** | Lista em **tela inteira** (cabeçalho e total fixos): assinatura, modalidade, quantidade, valor anual, total licença, resultado (margem no tooltip), saldo a receber, vigência em dias e status de faturamento/licenças. Cadastro com prévia do cálculo ao vivo; cada cliente pode ter vários contratos e **atualizações** (aditivos de licenças). |
 | **Atualizar contrato** | Gera uma nova versão no histórico (motivo, autor, data, anexo) e recalcula tudo. |
 | **Financeiro** | Parcelas, valor por parcela, recebimentos (botão *Recebimento*), saldo a receber e situação financeira. |
 | **Invoices e anexos** | Invoices para conferir o custo previsto (coluna R) e anexos de propostas, com download autenticado. |
-| **Metas** | Define/edita a meta de cada mês e mostra o histórico atingido x meta. |
-| **Calculadora** | Simulador de proposta de licenças de IA (Claude Team Standard/Premium, ChatGPT Business), abas **Mensal** e **Anual** (= mensal × 12) — réplica de `Calculadora_De_Licencas.xlsx`. Preencher só os campos **laranja** (quantidade e valor unitário); custo dólar, valor do dólar, valor unit., IOF e custo licença vêm com o padrão da planilha e podem ser editados (↺ volta à fórmula). Valor total cliente, valor líquido e resultado são automáticos; a margem é só sobre as licenças (o suporte não entra). Indicadores: valor total cliente, suporte e a soma dos dois. O **suporte mensal** é automático pela quantidade de licenças (5–10: R$ 490 · 11–20: R$ 990 · 21–40: R$ 1.500 · 41–50: R$ 2.800 · 51+: R$ 4.500), mas o campo é **editável**: o valor digitado prevalece no total e na proposta (no anual, × 12), e o botão *Automático* (↺) volta à faixa. Tabelas de apoio com botão *Usar*. Ferramenta de simulação — não grava nada no banco. |
+| **Calculadora** | Simulador de proposta de licenças de IA (Claude Team Standard/Premium, ChatGPT Business), abas **Mensal** e **Anual** (= mensal × 12) — réplica de `Calculadora_De_Licencas.xlsx`. Preencher só os campos **laranja** (quantidade e valor unitário); custo dólar, valor do dólar, valor unit., IOF e custo licença vêm com o padrão da planilha e podem ser editados (↺ volta à fórmula). Valor total cliente, valor líquido e resultado são automáticos; a margem é só sobre as licenças (o suporte não entra). Indicadores: valor total cliente, suporte e a soma dos dois. O **suporte mensal** é automático pela quantidade de licenças (5–10: R$ 490 · 11–20: R$ 990 · 21–40: R$ 1.500 · 41–50: R$ 2.800 · 51+: R$ 4.500), mas o campo é **editável**: o valor digitado prevalece no total e na proposta (no anual, × 12), e o botão *Automático* (↺) volta à faixa. **Pro rata (só na aba Anual):** o quadradinho abaixo do *Valor total cliente* abre o cálculo da cobrança proporcional até a próxima fatura — a mesma conta da Anthropic (Stripe): valor do ano × tempo que falta até a renovação ÷ 12 meses, contado até o segundo e arredondado no total de cada licença. O resumo mostra, por licença, o **preço na Anthropic** (coluna *Valor unitário em reais*, sem IOF: Standard R$ 110, Premium R$ 550) e o **preço ao cliente** (com o nosso lucro); embaixo, **Total Anthropic — nós pagamos hoje**, **Total a pagar hoje — cliente** (licenças + suporte, que é só do cliente) e a **diferença** (lucro bruto, antes de impostos e IOF). *Pelas datas*: data da próxima fatura e da compra (hoje por padrão), com horários opcionais; sem horários a conta é por dias inteiros e mostra a faixa em que o valor da Anthropic vai cair. Os campos de data e horário são de digitação livre: só números (dd/mm/aaaa e hh:mm:ss — barras e dois-pontos entram sozinhos), aceita colar a data como aparece na Anthropic ("28 de out. de 2027"), botão de calendário, atalhos *Hoje* e *Agora*, botão para limpar o horário, dia da semana por extenso embaixo e aviso em vermelho para data/horário inválido. *Igual à Anthropic*: digita-se o "Total a pagar hoje" da tela da Anthropic (o valor cheio vem automático da calculadora, mas pode ser digitado) e a mesma proporção é aplicada aos valores do cliente, batendo no centavo. Tabelas de apoio com botão *Usar*. Ferramenta de simulação — não grava nada no banco. |
 | **Omnis** | Página própria no menu (abaixo de Calculadora): proposta **"Omnis: a IA que trabalha na operação"** (réplica da *Proposta Omnis para Unimed*). Digita-se a **quantidade de usuários** (até 3 opções; padrão 300 e 600): o **preço por usuário sai da tabela de faixas** (até 15: R$ 300 · 16–30: R$ 250 · 31–50: R$ 200 · 51–100: R$ 150 · 101–300: R$ 115 · 301–600: R$ 99 · acima de 600: R$ 89) e a mensalidade, os 12 meses e a franquia de 300 créditos por usuário vão direto para a proposta. **Condição especial:** todos os preços são editáveis — a tabela de faixas (fica **minimizada** por padrão, mostrando só as faixas em uso e o selo "editada" quando mudou; *Mostrar tabela*/*Minimizar* abre e fecha e a escolha fica salva; vale para todas as opções da proposta; *Restaurar tabela padrão* desfaz) e o preço de cada opção (prevalece sobre a tabela; ↺ volta). **Serviço opcional AI Solutions Architect:** aparece em cada opção, abaixo da Franquia de IA, marcado como serviço opcional e fora da mensalidade/12 meses; padrão R$ 1.500,00 por mês, com valor e cobrança (por mês ou valor único) editáveis e uma caixa para excluí-lo da proposta. O **nome do cliente** substitui "Unimed" em toda a proposta (com artigo a/o e o termo genérico — "cooperativa", "banco"…). **Pesquisa com IA:** cada usuário cadastra a **sua chave da API do Claude** (testada e guardada criptografada); na tela de casos de uso há **um único campo** ("O que a IA deve procurar sobre a empresa?", opcional) e o botão de pesquisa: o Claude pesquisa a empresa na web priorizando o que foi digitado e **preenche sozinho** artigo/termo do cliente, os **4 casos de uso** (com volumes e créditos), o exemplo do AI Engineer, a proteção de dados e os rodapés. O resultado aparece em cartões de leitura; a edição campo a campo fica recolhida em "Ajustar manualmente". Consumo da franquia ("os quatro casos gastam X%"), créditos adicionais e condições são recalculados. Gera o **PDF de 9 páginas 16:9** no navegador. O rascunho fica salvo no navegador. Layout em [`omnis-pdf.tsx`](src/app/(app)/omnis/omnis-pdf.tsx); textos em [`omnis.ts`](src/lib/omnis.ts); contas em [`calc.ts`](src/lib/calc.ts); pesquisa em [`omnis-research.ts`](src/lib/omnis-research.ts); imagens e fontes (Inter e Space Grotesk) em `public/proposta/omnis/`. |
 | **Proposta automatizada** | Abaixo da calculadora: informe cliente, contato, nº (automático: CLIENTE + data), revisão, data, serviços opcionais (Implantação e Treinamento, com valor) e quem assina. Licenças, valores e suporte vêm da calculadora (aba Mensal ou Anual). Gera o **PDF no padrão do "Modelo Mestre"** (capa, seções I–X, investimento consolidado, parâmetros contratuais) para baixar ou pré-visualizar. O PDF é montado no navegador (`@react-pdf/renderer`), então funciona igual em produção. Textos fixos em [`proposal-pdf.tsx`](src/app/(app)/calculadora/proposal-pdf.tsx); regras em [`proposal.ts`](src/lib/proposal.ts); imagens e fontes em `public/proposta/`. |
 
@@ -62,8 +60,6 @@ Fonte única de verdade: [`src/lib/calc.ts`](src/lib/calc.ts). Sem arredondament
 
 "Ou digitado": quando a planilha tem um valor fixo no lugar da fórmula (ex.: IOF real), ele fica salvo como **ajuste manual** e prevalece — igual à planilha.
 
-**Meta mensal:** soma só a consultoria — suporte do mês (anual ÷ 12) + treinamento de liderança ÷ 12 (= `S ÷ 12`). Conta no mês da **data de assinatura** (F); atualizações sem assinatura contam no mês de **início** (G).
-
 ### Importar / conferir a planilha
 
 ```bash
@@ -82,7 +78,7 @@ Baseada em [datagroup.global](https://datagroup.global/pt-br/solucoes) e [claude
 
 - Cores: `abyss #1d1d1b` / `#121211`, `mist #f7f7f7`, gradiente da marca `#024ffa → #1382e9 → #25b9d7 → #35e8c8`.
 - Tipografia: **Inter Variable** (texto) e **Nixie One** (destaques), como no site.
-- Login com a **água-viva** do hero do site (mesmo vídeo) e os **tentáculos bioluminescentes** do site portados para React no card da meta — os nós acendem conforme a meta avança.
+- Login com a **água-viva** do hero do site (mesmo vídeo).
 - Respeita "reduzir movimento" do sistema operacional.
 
 ## 🧱 Stack
@@ -105,10 +101,9 @@ src/
 ├─ app/
 │  ├─ login/                   # tela de login + actions de login/logout
 │  ├─ (app)/                   # área autenticada (sidebar)
-│  │  ├─ page.tsx              # Painel
+│  │  ├─ page.tsx              # início: redireciona para /clientes
 │  │  ├─ clientes/             # lista, novo, detalhe ([id]), campos de cliente e contrato
 │  │  ├─ planilha/             # visão com todas as colunas A → AJ
-│  │  ├─ metas/                # metas mensais
 │  │  ├─ calculadora/          # simulador de proposta de licenças (mensal/anual)
 │  │  └─ omnis/                # proposta Omnis (item do menu abaixo de Calculadora)
 │  │     ├─ omnis-section.tsx  # tela (faixas, chave da API, casos de uso, PDF)
@@ -116,7 +111,7 @@ src/
 │  │     └─ omnis-pdf.tsx      # PDF 16:9 da proposta Omnis
 │  ├─ files/[id]/route.ts      # download autenticado de anexos
 │  └─ actions.ts               # todas as mutações (Server Actions)
-├─ components/                 # barra de meta, tentáculos, água-viva, UI base
+├─ components/                 # água-viva, UI base
 └─ lib/
    ├─ calc.ts                  # ★ regras de negócio (= fórmulas da planilha + contas do Omnis)
    ├─ omnis.ts                 # textos/casos da proposta Omnis (puro, testado em omnis.test.ts)
@@ -190,10 +185,8 @@ O único serviço necessário é o **banco Turso**. Anexos ficam no próprio ban
 
 ## 📌 Pendências
 
-- [ ] Confirmar a regra da meta (consultoria ÷ 12, pelo mês da assinatura) — a planilha não tem coluna de meta.
 - [ ] Linhas da seção **Atualização** (Grupasso, ENW, Nutrimental) repetem o valor mensal do contrato original com quantidade menor — conferir se os valores estão certos na planilha.
 - [ ] Ajustar nomes importados que são códigos (SECOM, Venosan).
-- [ ] ENW, Semantix e SESI não têm data de assinatura: não entram na meta de nenhum mês.
 
 ## 📜 Histórico de alterações
 
@@ -234,3 +227,6 @@ O único serviço necessário é o **banco Turso**. Anexos ficam no próprio ban
 | 2026-12-17 | Calculadora: o **suporte mensal** virou campo editável — continua automático pela quantidade de licenças, mas o valor digitado prevalece no total (mensal ou × 12 no anual) e na proposta; botão *Automático* volta à faixa. Testes do suporte digitado. |
 | 2026-12-17 | Omnis: faixa "até 15 usuários" passa a R$ 300; todos os preços editáveis para condição especial (tabela de faixas e preço de cada opção, com ↺ para voltar); novo serviço opcional **AI Solutions Architect** abaixo da Franquia de IA na proposta (padrão R$ 1.500/mês, valor e cobrança editáveis, pode ser excluído). Corrigido filtro de números no rascunho salvo. Testes da tabela editada, do preço digitado e do serviço opcional (118 testes) + teste no navegador com download do PDF. |
 | 2026-12-18 | Omnis: tabela de preços por faixa agora **minimizável** — começa fechada (resumo das faixas em uso + selo "editada"), botão *Mostrar tabela*/*Minimizar* (e clique no título ou Enter), estado salvo no rascunho do navegador. Teste no navegador: 21 verificações. |
+| 2026-12-21 | Calculadora: quadradinho **Pro rata** abaixo do valor total — calcula o "Total a pagar hoje" igual à Anthropic (fração do período até o segundo, arredondada no total). Conferido com um caso real (5 assentos Standard, R$ 6.600/ano, renovação 28/10/2027): R$ 5.629,86 no centavo. Modos *Pelas datas* (com horários opcionais e faixa quando sem horários) e *Igual à Anthropic* (pela proporção da tela da Anthropic). Só na aba Anual; resumo com o que pagamos à Anthropic (preço Anthropic: Standard R$ 110, Premium R$ 550, sem IOF), o que o cliente paga (com o nosso lucro, + suporte) e a diferença. Funções em `calc.ts` com testes (129 testes) + 24 verificações no navegador. |
+| 2026-12-21 | Pro rata: campos de **data e horário** mais fáceis — digitação só com números (máscara dd/mm/aaaa e hh:mm:ss), colar a data no formato da Anthropic ("28 de out. de 2027"), botão de calendário, atalhos *Hoje*/*Agora*, limpar horário, data por extenso e aviso de data/horário inválido. Funções em `format.ts` com testes (`format.test.ts`, 136 testes no total) + 25 verificações no navegador (teclado, colar, calendário, celular). |
+| 2026-12-21 | Removidas as funcionalidades de **Painel** e **Metas**: saem do menu as páginas Painel e Metas, a barra de progresso, a "Soma na meta / mês" (Clientes, Planilha, detalhe e cadastro do contrato) e as regras de meta em `calc.ts`. O sistema passa a abrir em **Clientes** (login, logo e `/` levam para lá). As metas já cadastradas **continuam guardadas no banco** (tabela `goals`, sem migração), só não aparecem mais. Nome do sistema: "Claude · DataGroup". |

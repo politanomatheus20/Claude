@@ -20,7 +20,7 @@ export default function LoginPage() {
         <div className="w-full max-w-md animate-fade-up cursor-default select-none">
           <p className="mb-6 flex items-center gap-2 text-xs font-medium tracking-[0.18em] text-jelly-teal uppercase">
             <span className="h-px w-6 bg-jelly-teal/60" />
-            Metas · Claude
+            Operação · Claude
           </p>
 
           <h1
@@ -33,7 +33,7 @@ export default function LoginPage() {
           </h1>
 
           <p className="mt-6 max-w-sm text-[15px] leading-relaxed text-mist/65">
-            Clientes fechados, propostas, invoices e a meta do mês num só lugar. Entre com seu e-mail corporativo.
+            Clientes fechados, propostas e invoices num só lugar. Entre com seu e-mail corporativo.
           </p>
 
           <LoginForm />
